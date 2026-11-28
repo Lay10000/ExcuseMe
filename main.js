@@ -48,33 +48,42 @@ const BOT_EXCUSE_LIBRARY = [
 	{
 		keywords: ["boss", "office", "work", "shift", "meeting", "coworker", "late"],
 		excuses: [
-			"My calendar invited a second meeting to the same time slot, and they are currently resolving it in a tiny boardroom.",
-			"I got stuck explaining to the printer why it cannot keep promoting itself to department manager.",
-			"The office plant looked unwell, so I had to chair an emergency wellness meeting."
+			"My calendar invited a hot anime girl.",
+			"My printer decided to make out with the paper",
+			"The office plant looked unwell, so I had to pee in the pot.",
+			"My alarm clock gave birth.",
+			"Idk bro",
+			"I Tesla was rizzing me up",
+			"I was talking to my AI girfriend",
+			"I don't get paid enough.",
+			"I was making out with 3 lesbians",
+			"Hot Japanese guy."
+
 		]
 	},
 	{
 		keywords: ["date", "tinder", "babe", "crush", "romantic", "anniversary"],
 		excuses: [
-			"I was practicing casual conversation in the mirror and accidentally scheduled a three-hour follow-up.",
-			"My imaginary wingman had a scheduling conflict, and I refuse to make this kind of decision unsupervised.",
-			"I got lost in a very intense debate about whether a first date can have a dress rehearsal."
+			"I was rizzing up my mirror and accidentally scheduled a date",
+			"My imaginary boyfrined had a scheduling conflict, and I refuse to make this kind of decision alone.",
+			"Yeah you might be cooked ngl",
+			"No no no no NO NO NO DON'T DO THAT"
 		]
 	},
 	{
 		keywords: ["party", "drinks", "hangout", "hang", "friends", "club"],
 		excuses: [
-			"I promised to bring ice, but the freezer has developed a complicated feelings-based access policy.",
-			"I took a wrong turn while following a group chat poll and ended up at a very small cheese tasting.",
-			"My social battery needs a firmware update, and the progress bar is being unusually dramatic."
+			"Water.",
+			"I got drunk and made out with my cousin",
+			"My social battery needs a update."
 		]
 	},
 	{
 		keywords: ["mom", "mother", "dad", "father", "family", "birthday", "parents"],
 		excuses: [
-			"I was preparing a heartfelt family speech, but my notes have been adopted by the dog.",
-			"My aunt started a family group chat poll and I am legally obligated to wait for the results.",
-			"I got assigned to supervise the dessert table, and the pudding has become unexpectedly political."
+			"I am pregnant",
+			"I was focused on my gender swap surgery.",
+			"I got assigned to supervise the dessert table"
 		]
 	},
 	{
@@ -120,9 +129,10 @@ const BOT_EXCUSE_LIBRARY = [
 	{
 		keywords: [],
 		excuses: [
-			"A committee of pigeons has confiscated my keys pending an investigation into breadcrumb fraud.",
-			"My houseplants formed a union and I am legally required to hear their concerns.",
-			"A time-traveling raccoon borrowed my calendar and returned it with several new Tuesdays."
+			"I saw a pigeon",
+			"Wow that's crazy",
+			"Do you even need an excuse for that? I do it all the time.",
+			"Mistakes in the dark make children"
 		]
 	}
 ];
@@ -1202,12 +1212,48 @@ function renderLeaderboard() {
 	const list = $("#leaderboard");
 	list.replaceChildren();
 	const players = Object.values(game.players).sort((a, b) => b.score - a.score || a.order - b.order);
-	players.forEach((player, index) => {
+	const isFinal = game.phase === "final";
+	const rankedPlayers = isFinal ? players.slice(3) : players;
+	let scoreRows = list;
+	if (isFinal) {
+		const podium = document.createElement("div");
+		podium.className = "podium";
+		podium.setAttribute("role", "list");
+		podium.setAttribute("aria-label", "Final podium");
+		const podiumPlaces = ["1st place", "2nd place", "3rd place"];
+		players.slice(0, 3).forEach((player, index) => {
+			const entry = document.createElement("div");
+			entry.className = `podium-player podium-player--${["first", "second", "third"][index]}`;
+			entry.setAttribute("role", "listitem");
+			const place = document.createElement("span");
+			place.className = "podium-place";
+			place.textContent = podiumPlaces[index];
+			const avatar = document.createElement("span");
+			avatar.className = "podium-avatar";
+			avatar.setAttribute("aria-hidden", "true");
+			avatar.textContent = player.avatar;
+			const name = document.createElement("span");
+			name.className = "podium-name";
+			name.textContent = player.name;
+			const score = document.createElement("span");
+			score.className = "podium-points";
+			score.textContent = `${player.score.toLocaleString()} pts`;
+			entry.append(place, avatar, name, score);
+			podium.append(entry);
+		});
+		list.append(podium);
+		if (rankedPlayers.length > 0) {
+			scoreRows = document.createElement("div");
+			scoreRows.className = "leaderboard-rest";
+			list.append(scoreRows);
+		}
+	}
+	rankedPlayers.forEach((player, index) => {
 		const row = document.createElement("div");
 		row.className = "score-row";
 		const rank = document.createElement("span");
 		rank.className = "score-rank";
-		rank.textContent = `#${index + 1}`;
+		rank.textContent = `#${index + (isFinal ? 4 : 1)}`;
 		const name = document.createElement("span");
 		name.className = "score-name";
 		name.textContent = `${player.avatar} ${player.name}${player.connected ? "" : " · disconnected"}`;
@@ -1215,7 +1261,7 @@ function renderLeaderboard() {
 		score.className = "score-points";
 		score.textContent = `${player.score.toLocaleString()} pts`;
 		row.append(rank, name, score);
-		list.append(row);
+		scoreRows.append(row);
 	});
 }
 
@@ -1236,20 +1282,29 @@ function startPromptTimer() {
 	});
 }
 
-function createBotExcuse(prompt) {
+function createBotExcuse(prompt, usedExcuses) {
 	const normalizedPrompt = prompt.toLowerCase();
 	const group = BOT_EXCUSE_LIBRARY.find((entry) =>
 		entry.keywords.some((keyword) => normalizedPrompt.includes(keyword))
 	) || BOT_EXCUSE_LIBRARY[BOT_EXCUSE_LIBRARY.length - 1];
-	return randomItem(group.excuses);
+	let availableExcuses = group.excuses.filter((excuse) => !usedExcuses.has(excuse));
+	if (availableExcuses.length === 0) {
+		availableExcuses = [...new Set(BOT_EXCUSE_LIBRARY.flatMap((entry) => entry.excuses))]
+			.filter((excuse) => !usedExcuses.has(excuse));
+	}
+	const excuse = randomItem(availableExcuses);
+	if (!excuse) throw new Error("No unused bot excuses remain.");
+	usedExcuses.add(excuse);
+	return excuse;
 }
 
 function addBotSubmissions() {
+	const usedExcuses = new Set();
 	for (const bot of activeRoomPlayers().filter((player) => player.isBot)) {
 		game.submissions.push({
 			id: makeId(),
 			authorId: bot.id,
-			text: createBotExcuse(game.prompt),
+			text: createBotExcuse(game.prompt, usedExcuses),
 			confidence: (96 + Math.random() * 3.9).toFixed(1)
 		});
 	}
