@@ -56,6 +56,16 @@
 				</div>
 			</section>
 
+			<section id="invite-view" class="card view" hidden>
+				<h1 tabindex="-1">Join room</h1>
+				<form id="invite-join-form" class="player-picker">
+					<div id="invite-room-code" class="room-code" aria-label="Room code"></div>
+					<label class="sr-only" for="invite-nickname">Your name (optional)</label>
+					<input id="invite-nickname" class="player-name-input" maxlength="18" autocomplete="nickname" placeholder="Your name (optional)">
+					<button class="button play-button" type="submit">Join room</button>
+				</form>
+			</section>
+
 			<section id="mode-view" class="card view flow-view" hidden>
 				<p id="player-summary" class="player-summary"></p>
 				<h1 tabindex="-1">How do you want to play?</h1>

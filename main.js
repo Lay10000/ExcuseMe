@@ -129,6 +129,7 @@ const BOT_EXCUSE_LIBRARY = [
 
 const $ = (selector) => document.querySelector(selector);
 const homeView = $("#home-view");
+const inviteView = $("#invite-view");
 const modeView = $("#mode-view");
 const joinView = $("#join-view");
 const lobbyView = $("#lobby-view");
@@ -143,6 +144,7 @@ const backButton = $("#back-button");
 const toast = $("#toast");
 const roomCodeInput = $("#room-code-input");
 const nicknameInput = $("#nickname");
+const inviteNicknameInput = $("#invite-nickname");
 const playerAvatar = $("#player-avatar");
 
 let peer = null;
@@ -150,6 +152,7 @@ let localConnection = null;
 let myPeerId = "";
 let hostPeerId = "";
 let roomCode = "";
+let inviteRoomCode = "";
 let nickname = "";
 let selectedAvatar = randomItem(AVATARS);
 let isHost = false;
@@ -284,6 +287,7 @@ function setConnectionStatus(message, kind = "waiting") {
 function showView(view) {
 	currentView = view;
 	homeView.hidden = view !== "home";
+	inviteView.hidden = view !== "invite";
 	modeView.hidden = view !== "mode";
 	joinView.hidden = view !== "join";
 	lobbyView.hidden = view !== "lobby";
@@ -296,13 +300,15 @@ function showView(view) {
 	mainView.classList.toggle("is-room-screen", view === "lobby" || view === "game");
 	const focusTarget = view === "mode"
 		? $("#mode-view h1")
-		: view === "join"
-			? roomCodeInput
-			: view === "lobby"
-				? $("#copy-invite-button")
-				: view === "home"
-					? nicknameInput
-					: null;
+		: view === "invite"
+			? inviteNicknameInput
+			: view === "join"
+				? roomCodeInput
+				: view === "lobby"
+					? $("#copy-invite-button")
+					: view === "home"
+						? nicknameInput
+						: null;
 	if (focusTarget) window.requestAnimationFrame(() => focusTarget.focus({ preventScroll: true }));
 }
 
@@ -532,7 +538,7 @@ function setupHost() {
 	});
 }
 
-function setupGuest(code) {
+function setupGuest(code, guestName = getNickname()) {
 	if (typeof window.Peer !== "function") {
 		setConnectionStatus("PeerJS could not load", "error");
 		showToast("PeerJS did not load. Check your internet connection and reload.", "error");
@@ -547,7 +553,7 @@ function setupGuest(code) {
 
 	isHost = false;
 	leavingRoom = false;
-	nickname = getNickname();
+	nickname = cleanText(guestName, 18) || randomItem(RANDOM_PLAYER_NAMES);
 	roomCode = code;
 	hostPeerId = `excusegpt-${code}`;
 	peerStage = "signaling";
@@ -1805,6 +1811,10 @@ function navigateBack() {
 		else showView("home");
 		return;
 	}
+	if (currentView === "invite") {
+		showView("home");
+		return;
+	}
 	if (currentView === "join") {
 		if (peer) leaveRoom(false);
 		showView("mode");
@@ -1843,6 +1853,15 @@ $("#join-form").addEventListener("submit", (event) => {
 	}
 	roomReturnView = "join";
 	setupGuest(code);
+});
+$("#invite-join-form").addEventListener("submit", (event) => {
+	event.preventDefault();
+	if (!inviteRoomCode) {
+		showToast("This invite link does not contain a valid room code.", "error");
+		return;
+	}
+	roomReturnView = "invite";
+	setupGuest(inviteRoomCode, inviteNicknameInput.value);
 });
 $("#start-game-button").addEventListener("click", startGame);
 $("#copy-invite-button").addEventListener("click", () => {
@@ -1886,5 +1905,7 @@ if (reconnectButton) reconnectButton.addEventListener("click", retrySignaling);
 
 const roomFromUrl = new URLSearchParams(window.location.search).get("room");
 if (roomFromUrl && new RegExp(`^[A-Za-z]{${ROOM_CODE_LENGTH}}$`).test(roomFromUrl)) {
-	roomCodeInput.value = roomFromUrl.toUpperCase();
+	inviteRoomCode = roomFromUrl.toUpperCase();
+	$("#invite-room-code").textContent = inviteRoomCode;
+	showView("invite");
 }
