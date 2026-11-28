@@ -9,6 +9,7 @@ const MAX_PHASE_SECONDS = 120;
 const PHASE_SECONDS_STEP = 5;
 const VOTING_SECONDS = 30;
 const AVATARS = ["🦊", "🐸", "🦄", "🐙", "🦁", "🐼", "🐨", "🐯", "🐵", "🐲", "🐧", "🦉"];
+const RANDOM_PLAYER_NAMES = ["Mischief Mouse", "Captain Pickle", "Noodle Wizard", "Sneaky Squirrel", "Bouncy Bean", "Jellybean Knight", "Dizzy Dragon", "Mystery Goose"];
 const BOT_NAMES = ["Mildly Suspicious", "The Excuse Intern", "Captain Alibi", "Definitely Busy", "Calendar Goblin", "Plausible-ish"];
 const PEER_OPTIONS = {
 	host: "0.peerjs.com",
@@ -40,24 +41,6 @@ const SCENARIOS = [
 	"I accidentally joined a neighborhood committee and they made me treasurer.",
 	"I have been arguing with a self-checkout machine for twenty minutes.",
 	"I told my dentist I floss daily and now they want to see my technique."
-];
-
-const PANIC_EXCUSES = [
-	"A committee of pigeons has confiscated my keys pending an investigation into breadcrumb fraud.",
-	"My houseplants formed a union and I am legally required to hear their concerns.",
-	"A time-traveling raccoon borrowed my calendar and returned it with several new Tuesdays.",
-	"My left shoe has gone missing and the right one refuses to testify without a lawyer.",
-	"The moon texted me a very complicated riddle and I cannot leave until I solve it.",
-	"My smart fridge locked me out after I called it emotionally unavailable.",
-	"I got trapped in a staring contest with a goldfish and the goldfish has excellent stamina.",
-	"A tiny marching band appeared in my hallway and I am waiting for the encore to end.",
-	"My shadow is running late, and we agreed we would arrive places together.",
-	"A squirrel challenged me to a chess match for control of the bird feeder.",
-	"I accidentally scheduled a performance review with my house keys.",
-	"The elevator asked me a personal question and I need a little time to process it.",
-	"A flock of geese has mistaken me for their regional manager.",
-	"My laundry basket has achieved sentience and is requesting weekends off.",
-	"I am helping a very small wizard locate his extremely average-sized hat."
 ];
 
 // Expand this local-only library by adding keyword groups and quote arrays.
@@ -146,16 +129,21 @@ const BOT_EXCUSE_LIBRARY = [
 
 const $ = (selector) => document.querySelector(selector);
 const homeView = $("#home-view");
+const modeView = $("#mode-view");
+const joinView = $("#join-view");
 const lobbyView = $("#lobby-view");
 const gameView = $("#game-view");
+const mainView = $("main");
+const backNavigation = $("#back-navigation");
 const connectionLabel = $("#connection-label");
 const connectionDot = $("#connection-dot");
 const connectionBadge = connectionLabel.closest(".connection");
 const reconnectButton = $("#reconnect-button");
-const leaveRoomButton = $("#leave-room-button");
+const backButton = $("#back-button");
 const toast = $("#toast");
 const roomCodeInput = $("#room-code-input");
 const nicknameInput = $("#nickname");
+const playerAvatar = $("#player-avatar");
 
 let peer = null;
 let localConnection = null;
@@ -163,13 +151,108 @@ let myPeerId = "";
 let hostPeerId = "";
 let roomCode = "";
 let nickname = "";
+let selectedAvatar = randomItem(AVATARS);
 let isHost = false;
+let currentView = "home";
+let roomReturnView = "mode";
 let game = createGameState();
 let peerConnections = new Map();
 let timerInterval = null;
+let timerProgressKey = "";
+let lastTimerSeconds = null;
 let toastTimeout = null;
 let leavingRoom = false;
 let peerStage = "idle";
+
+function initializeAmbientDots() {
+	const canvas = $("#ambient-dots");
+	const context = canvas.getContext("2d", { alpha: true });
+	if (!context) {
+		console.error("The ambient halftone background is unavailable in this browser.");
+		canvas.hidden = true;
+		return;
+	}
+
+	const motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
+	let width = 0;
+	let height = 0;
+	let spacing = 24;
+	let pixelRatio = 1;
+	let offsetX = 0;
+	let offsetY = 0;
+	let lastFrame = 0;
+	let frameId = 0;
+
+	function smoothstep(edge0, edge1, value) {
+		const progress = Math.max(0, Math.min(1, (value - edge0) / (edge1 - edge0)));
+		return progress * progress * (3 - 2 * progress);
+	}
+
+	function drawDots() {
+		context.clearRect(0, 0, width, height);
+		const columns = Math.ceil(width / spacing) + 2;
+		const rows = Math.ceil(height / spacing) + 2;
+		for (let row = -1; row < rows; row += 1) {
+			const y = row * spacing + offsetY;
+			for (let column = -1; column < columns; column += 1) {
+				const x = column * spacing + offsetX;
+				const topLeftDistance = Math.hypot(x / (width * 0.67), y / (height * 0.72));
+				const bottomRightDistance = Math.hypot((width - x) / (width * 0.67), (height - y) / (height * 0.72));
+				const topLeftStrength = 1 - smoothstep(0.08, 1.08, topLeftDistance);
+				const bottomRightStrength = 1 - smoothstep(0.08, 1.08, bottomRightDistance);
+				const cornerStrength = Math.max(topLeftStrength, bottomRightStrength);
+				if (cornerStrength < 0.015) continue;
+
+				const radius = 0.7 + Math.pow(cornerStrength, 1.35) * (spacing * 0.46 - 0.7);
+				context.beginPath();
+				context.fillStyle = `rgba(128, 79, 12, ${0.035 + topLeftStrength * 0.15 + bottomRightStrength * 0.22})`;
+				context.arc(x, y, radius, 0, Math.PI * 2);
+				context.fill();
+			}
+		}
+	}
+
+	function resizeCanvas() {
+		width = window.innerWidth;
+		height = window.innerHeight;
+		spacing = Math.max(21, Math.min(34, Math.min(width, height) * 0.038));
+		pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
+		canvas.width = Math.round(width * pixelRatio);
+		canvas.height = Math.round(height * pixelRatio);
+		context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+		drawDots();
+	}
+
+	function animate(timestamp) {
+		frameId = 0;
+		if (document.hidden) return;
+		if (timestamp - lastFrame >= 1000 / 30) {
+			const elapsed = lastFrame ? Math.min(timestamp - lastFrame, 100) : 0;
+			offsetX = (offsetX + elapsed * 0.009) % spacing;
+			offsetY = (offsetY - elapsed * 0.008 + spacing) % spacing;
+			drawDots();
+			lastFrame = timestamp;
+		}
+		if (!motionPreference.matches) frameId = window.requestAnimationFrame(animate);
+	}
+
+	function startAnimation() {
+		window.cancelAnimationFrame(frameId);
+		frameId = 0;
+		lastFrame = 0;
+		if (!document.hidden) {
+			drawDots();
+			if (!motionPreference.matches) frameId = window.requestAnimationFrame(animate);
+		}
+	}
+
+	window.addEventListener("resize", resizeCanvas, { passive: true });
+	document.addEventListener("visibilitychange", startAnimation);
+	if (motionPreference.addEventListener) motionPreference.addEventListener("change", startAnimation);
+	else motionPreference.addListener(startAnimation);
+	resizeCanvas();
+	startAnimation();
+}
 
 function createGameState() {
 	return {
@@ -195,13 +278,32 @@ function createGameState() {
 function setConnectionStatus(message, kind = "waiting") {
 	connectionLabel.textContent = message;
 	connectionDot.className = `connection-dot ${kind === "online" ? "online" : kind === "error" ? "error" : ""}`;
-	connectionBadge.hidden = kind === "online";
+	connectionBadge.hidden = kind === "online" || message === "Not connected";
 }
 
 function showView(view) {
+	currentView = view;
 	homeView.hidden = view !== "home";
+	modeView.hidden = view !== "mode";
+	joinView.hidden = view !== "join";
 	lobbyView.hidden = view !== "lobby";
 	gameView.hidden = view !== "game";
+	backNavigation.hidden = view === "home";
+	backButton.hidden = view === "home";
+	const quitMode = view === "game";
+	backButton.classList.toggle("quit-mode", quitMode);
+	backButton.querySelector("span").textContent = quitMode ? "QUIT" : "BACK";
+	mainView.classList.toggle("is-room-screen", view === "lobby" || view === "game");
+	const focusTarget = view === "mode"
+		? $("#mode-view h1")
+		: view === "join"
+			? roomCodeInput
+			: view === "lobby"
+				? $("#copy-invite-button")
+				: view === "home"
+					? nicknameInput
+					: null;
+	if (focusTarget) window.requestAnimationFrame(() => focusTarget.focus({ preventScroll: true }));
 }
 
 function showToast(message, kind = "") {
@@ -222,7 +324,22 @@ function cleanText(value, limit) {
 }
 
 function getNickname() {
-	return cleanText(nicknameInput.value, 18) || "Mystery Guest";
+	return cleanText(nicknameInput.value, 18) || nickname || randomItem(RANDOM_PLAYER_NAMES);
+}
+
+function continueToMode() {
+	nickname = cleanText(nicknameInput.value, 18) || randomItem(RANDOM_PLAYER_NAMES);
+	nicknameInput.value = nickname;
+	$("#player-summary").textContent = `${selectedAvatar} ${nickname}`;
+	showView("mode");
+}
+
+function randomizePlayerAvatar() {
+	selectedAvatar = randomItem(AVATARS.filter((avatar) => avatar !== selectedAvatar));
+	playerAvatar.textContent = selectedAvatar;
+	playerAvatar.setAttribute("aria-label", `Your character: ${selectedAvatar}`);
+	playerAvatar.classList.remove("avatar-changing");
+	window.requestAnimationFrame(() => playerAvatar.classList.add("avatar-changing"));
 }
 
 function activePlayerIds() {
@@ -355,6 +472,7 @@ function retrySignaling() {
 }
 
 function setupHost() {
+	roomReturnView = "mode";
 	if (typeof window.Peer !== "function") {
 		setConnectionStatus("PeerJS could not load", "error");
 		showToast("PeerJS did not load. Check your internet connection and reload.", "error");
@@ -397,7 +515,7 @@ function setupHost() {
 		game.players[id] = {
 			id,
 			name: nickname,
-			avatar: randomItem(AVATARS),
+			avatar: selectedAvatar,
 			score: 0,
 			connected: true,
 			host: true,
@@ -406,7 +524,7 @@ function setupHost() {
 		};
 		setConnectionStatus("Connected", "online");
 		if (reconnectButton) reconnectButton.hidden = true;
-		if (leaveRoomButton) leaveRoomButton.hidden = false;
+		if (backButton) backButton.hidden = false;
 		$("#room-code").textContent = roomCode;
 		showView("lobby");
 		renderLobby();
@@ -457,7 +575,7 @@ function setupGuest(code) {
 		localConnection = connection;
 		connection.on("open", () => {
 			peerStage = "connected";
-			connection.send({ type: "hello", name: nickname });
+			connection.send({ type: "hello", name: nickname, avatar: selectedAvatar });
 			setConnectionStatus("Waiting for host…");
 		});
 		connection.on("data", handleGuestPacket);
@@ -481,7 +599,7 @@ function acceptIncomingConnection(connection) {
 			return;
 		}
 		if (packet.type === "hello") {
-			acceptGuest(connection, packet.name);
+			acceptGuest(connection, packet.name, packet.avatar);
 			return;
 		}
 		if (packet.type === "action" && typeof packet.action === "string" &&
@@ -496,7 +614,7 @@ function acceptIncomingConnection(connection) {
 	});
 }
 
-function acceptGuest(connection, submittedName) {
+function acceptGuest(connection, submittedName, submittedAvatar) {
 	const id = connection.peer;
 	if (game.phase !== "lobby") {
 		safeSend(connection, { type: "rejected", message: "This game has already started." });
@@ -519,7 +637,7 @@ function acceptGuest(connection, submittedName) {
 	game.players[id] = {
 		id,
 		name: cleanText(submittedName, 18) || "Mystery Guest",
-		avatar: previous ? previous.avatar : randomItem(AVATARS),
+		avatar: previous ? previous.avatar : AVATARS.includes(submittedAvatar) ? submittedAvatar : randomItem(AVATARS),
 		score: previous ? previous.score : 0,
 		connected: true,
 		host: false,
@@ -567,7 +685,7 @@ function handleGuestPacket(packet) {
 		if (!applySnapshot(packet.state)) return;
 		setConnectionStatus(`Connected · ${roomCode}`, "online");
 		if (reconnectButton) reconnectButton.hidden = true;
-		if (leaveRoomButton) leaveRoomButton.hidden = false;
+		if (backButton) backButton.hidden = false;
 		showView(packet.state.phase === "lobby" ? "lobby" : "game");
 		return;
 	}
@@ -782,6 +900,8 @@ function startCountdown(seconds, onExpire) {
 	stopCountdown();
 	game.deadline = Date.now() + seconds * 1000;
 	game.secondsLeft = seconds;
+	timerProgressKey = "";
+	lastTimerSeconds = null;
 	renderTimer(seconds);
 	timerInterval = window.setInterval(() => {
 		if (!game.deadline) return;
@@ -803,16 +923,43 @@ function stopCountdown() {
 
 function renderTimer(seconds) {
 	const timer = $("#timer");
+	const timerBar = $("#round-timer-bar");
+	const timerFill = $("#timer-fill");
 	if (seconds === null || seconds === undefined) {
 		timer.textContent = "—";
-		timer.classList.remove("urgent");
+		timerFill.style.transition = "none";
+		timerFill.style.width = "0%";
+		timerBar.classList.remove("urgent");
+		timerProgressKey = "";
+		lastTimerSeconds = null;
 		return;
 	}
-	timer.textContent = `${Math.max(0, seconds)}s`;
-	timer.classList.toggle("urgent", seconds <= 10);
+	const remaining = Math.max(0, seconds);
+	const duration = game.phase === "prompt"
+		? game.promptSeconds
+		: game.phase === "writing"
+			? game.writingSeconds
+			: game.phase === "reveal" && game.voteMode
+				? VOTING_SECONDS
+				: remaining;
+	const progress = duration > 0 ? Math.max(0, Math.min(1, remaining / duration)) : 0;
+	const progressKey = `${game.phase}:${duration}`;
+	if (progressKey !== timerProgressKey || lastTimerSeconds === null || remaining > lastTimerSeconds + 1) {
+		timerFill.style.transition = "none";
+		timerFill.style.width = `${progress * 100}%`;
+		timerFill.getBoundingClientRect();
+		timerFill.style.transition = `width ${remaining * 1000}ms linear, background-color 220ms ease`;
+		timerFill.style.width = "0%";
+		timerProgressKey = progressKey;
+	}
+	lastTimerSeconds = remaining;
+	timer.textContent = `${remaining}s`;
+	timerBar.classList.toggle("urgent", remaining <= 5);
 }
 
 function renderLobby() {
+	$("#room-settings-button").hidden = !isHost;
+	if (!isHost) setExpandablePanel("room-settings-panel", "room-settings-button", false);
 	$("#room-code").textContent = roomCode || "----";
 	$("#round-count-display").textContent = game.totalRounds;
 	$("#decrease-rounds-button").disabled = !isHost || game.totalRounds <= 1;
@@ -895,8 +1042,7 @@ function renderGame() {
 		return;
 	}
 	showView("game");
-	$("#round-label").textContent = game.phase === "final" ? "Match complete" : `Round ${game.round} of ${game.totalRounds}`;
-	$("#phase-label").textContent = phaseDescription();
+	$("#round-label").textContent = `${game.round}/${game.totalRounds}`;
 	$("#game-notice").textContent = game.notice || "";
 	renderTimer(game.secondsLeft);
 
@@ -916,17 +1062,6 @@ function renderGame() {
 	if (game.phase === "roundEnd" || game.phase === "final") renderResultsStage();
 }
 
-function phaseDescription() {
-	switch (game.phase) {
-		case "prompt": return "The victim has the floor";
-		case "writing": return "Write a wildly convincing excuse";
-		case "reveal": return game.voteMode ? "Anonymous judging is open" : "The victim is choosing";
-		case "roundEnd": return "The verdict is in";
-		case "final": return "The match is over";
-		default: return "Getting ready";
-	}
-}
-
 function renderPromptStage() {
 	const isVictim = myPeerId === game.victimId;
 	$("#victim-prompt-controls").hidden = !isVictim;
@@ -934,24 +1069,24 @@ function renderPromptStage() {
 	if (isVictim) $("#situation-input").value = "";
 	if (!isVictim) {
 		const victim = game.players[game.victimId];
-		$("#prompt-waiting").textContent = `Waiting for ${victim?.name || "the victim"} to admit what went wrong… Get your best excuse ready.`;
+		$("#prompt-waiting").textContent = `Waiting for ${victim?.name || "the player"} to choose a situation...`;
 	}
 }
 
 function renderWritingStage() {
 	$("#writing-prompt").textContent = game.prompt;
 	const isWriter = myPeerId !== game.victimId;
+	$("#writing-heading").textContent = isWriter ? "What's your excuse?" : "Your friends are writing excuses...";
 	$("#writer-controls").hidden = !isWriter;
 	$("#writing-waiting").hidden = isWriter;
 	if (isWriter) {
 		const alreadySubmitted = Boolean(mySubmissionId());
 		$("#excuse-input").disabled = alreadySubmitted;
-		$("#panic-button").disabled = alreadySubmitted;
 		$("#submit-excuse-button").disabled = alreadySubmitted;
 		$("#writing-waiting").hidden = true;
 	} else {
 		const count = game.submissions.length;
-		$("#writing-waiting").textContent = `${count} excuse${count === 1 ? "" : "s"} locked in. The writers are working on your alibi…`;
+		$("#writing-waiting").textContent = `${count} excuse${count === 1 ? "" : "s"} ready so far.`;
 	}
 }
 
@@ -1128,7 +1263,7 @@ function startGame() {
 	game.drafts = {};
 	game.voteMode = false;
 	game.winnerSubmissionId = null;
-	game.notice = "Round one. Someone is about to make a confession.";
+	game.notice = "";
 	game.phase = "prompt";
 	startPromptTimer();
 	broadcastState();
@@ -1138,7 +1273,7 @@ function submitPrompt(playerId, prompt) {
 	if (game.phase !== "prompt" || playerId !== game.victimId) return;
 	const cleaned = cleanText(prompt, 220);
 	if (!cleaned) {
-		showToast("Add a situation or roll a random one first.", "error");
+		showToast("Add a situation before sending it.", "error");
 		return;
 	}
 	stopCountdown();
@@ -1148,7 +1283,7 @@ function submitPrompt(playerId, prompt) {
 	game.drafts = {};
 	game.phase = "writing";
 	addBotSubmissions();
-	game.notice = `The writers have ${game.writingSeconds} seconds. Make it convincing-ish.`;
+	game.notice = "";
 	startCountdown(game.writingSeconds, finishWritingPhase);
 	broadcastState();
 }
@@ -1173,7 +1308,7 @@ function submitExcuse(playerId, text) {
 		text: cleaned,
 		confidence: (96 + Math.random() * 3.9).toFixed(1)
 	});
-	game.notice = `${game.submissions.length} excuse${game.submissions.length === 1 ? "" : "s"} locked in.`;
+	game.notice = "";
 	broadcastState();
 	if (allWritersSubmitted()) beginReveal();
 }
@@ -1260,7 +1395,7 @@ function advanceMatch() {
 		game.drafts = {};
 		game.voteMode = false;
 		game.winnerSubmissionId = null;
-		game.notice = "A fresh match. The truth is still optional.";
+		game.notice = "";
 		startPromptTimer();
 		broadcastState();
 		return;
@@ -1281,7 +1416,7 @@ function advanceMatch() {
 	game.drafts = {};
 	game.voteMode = false;
 	game.winnerSubmissionId = null;
-	game.notice = `Round ${game.round}. The victim role has moved on.`;
+	game.notice = "";
 	startPromptTimer();
 	broadcastState();
 }
@@ -1477,6 +1612,36 @@ function inviteText() {
 	return invite.toString();
 }
 
+function showInviteQr() {
+	if (window.location.protocol === "file:") {
+		showToast("QR invites are available after the game is published on HTTPS.", "error");
+		return;
+	}
+	if (typeof window.QRCode !== "function") {
+		showToast("The QR code could not load. Check your connection and try again.", "error");
+		return;
+	}
+	const invite = inviteText();
+	const dialog = $("#invite-dialog");
+	const qrContainer = $("#invite-qr");
+	qrContainer.replaceChildren();
+	$("#invite-link-text").textContent = invite;
+	try {
+		new window.QRCode(qrContainer, {
+			text: invite,
+			width: 220,
+			height: 220,
+			colorDark: "#292d29",
+			colorLight: "#ffffff",
+			correctLevel: window.QRCode.CorrectLevel.M
+		});
+		dialog.showModal();
+	} catch (error) {
+		console.error("Could not display the room QR code:", error);
+		showToast("Could not display the QR code. Copy the invite link instead.", "error");
+	}
+}
+
 function copyWinningReceipt() {
 	const submission = game.submissions.find((item) => item.id === game.winnerSubmissionId);
 	if (!submission) return;
@@ -1619,30 +1784,82 @@ function leaveRoom(showMessage = true) {
 	showView("home");
 	setConnectionStatus("Not connected");
 	if (reconnectButton) reconnectButton.hidden = true;
-	if (leaveRoomButton) leaveRoomButton.hidden = true;
+	if (backButton) backButton.hidden = true;
 	if (showMessage) showToast("You left the room.");
 	window.setTimeout(() => {
 		leavingRoom = false;
 	}, 0);
 }
 
+function navigateBack() {
+	toast.classList.remove("show");
+	toast.textContent = "";
+	window.clearTimeout(toastTimeout);
+	if (currentView === "game") {
+		const quitDialog = $("#quit-dialog");
+		if (!quitDialog.open) quitDialog.showModal();
+		return;
+	}
+	if (currentView === "mode") {
+		if (peer) leaveRoom(false);
+		else showView("home");
+		return;
+	}
+	if (currentView === "join") {
+		if (peer) leaveRoom(false);
+		showView("mode");
+		return;
+	}
+	if (currentView === "lobby" || currentView === "game") {
+		const destination = roomReturnView;
+		leaveRoom(false);
+		showView(destination);
+	}
+}
+
+playerAvatar.textContent = selectedAvatar;
+initializeAmbientDots();
+playerAvatar.addEventListener("animationend", (event) => {
+	if (event.animationName === "avatar-change") playerAvatar.classList.remove("avatar-changing");
+});
+if (window.location.protocol === "file:") $("#show-qr-button").hidden = true;
+$("#play-button").addEventListener("click", continueToMode);
+$("#nickname").addEventListener("keydown", (event) => {
+	if (event.key === "Enter") {
+		event.preventDefault();
+		continueToMode();
+	}
+});
+$("#randomize-avatar-button").addEventListener("click", randomizePlayerAvatar);
+backButton.addEventListener("click", navigateBack);
 $("#host-button").addEventListener("click", setupHost);
-$("#join-button").addEventListener("click", () => {
+$("#choose-join-button").addEventListener("click", () => showView("join"));
+$("#join-form").addEventListener("submit", (event) => {
+	event.preventDefault();
 	const code = cleanText(roomCodeInput.value, ROOM_CODE_LENGTH).toUpperCase();
 	if (!new RegExp(`^[A-Z]{${ROOM_CODE_LENGTH}}$`).test(code)) {
 		showToast("Enter the six-letter room code.", "error");
 		return;
 	}
+	roomReturnView = "join";
 	setupGuest(code);
 });
 $("#start-game-button").addEventListener("click", startGame);
-leaveRoomButton.addEventListener("click", () => leaveRoom());
-$("#copy-code-button").addEventListener("click", () => copyWithFeedback(roomCode, "Room code copied."));
 $("#copy-invite-button").addEventListener("click", () => {
 	const message = window.location.protocol === "file:"
 		? "Room code copied. For other devices, publish this page on HTTPS first."
 		: "Invite link copied.";
 	copyWithFeedback(inviteText(), message);
+});
+$("#show-qr-button").addEventListener("click", showInviteQr);
+$("#close-invite-dialog-button").addEventListener("click", () => $("#invite-dialog").close());
+$("#invite-dialog").addEventListener("click", (event) => {
+	if (event.target === $("#invite-dialog")) $("#invite-dialog").close();
+});
+$("#cancel-quit-button").addEventListener("click", () => $("#quit-dialog").close());
+$("#confirm-quit-button").addEventListener("click", () => {
+	$("#quit-dialog").close();
+	leaveRoom(false);
 });
 $("#prompt-form").addEventListener("submit", (event) => {
 	event.preventDefault();
@@ -1659,15 +1876,6 @@ $("#decrease-writing-seconds-button").addEventListener("click", () => changePhas
 $("#increase-writing-seconds-button").addEventListener("click", () => changePhaseDuration("writingSeconds", 1));
 $("#situation-input").addEventListener("input", (event) => sendDraft("prompt", event.target.value));
 $("#excuse-input").addEventListener("input", (event) => sendDraft("excuse", event.target.value));
-$("#random-situation-button").addEventListener("click", () => {
-	$("#situation-input").value = randomItem(SCENARIOS);
-	sendDraft("prompt", $("#situation-input").value);
-});
-$("#panic-button").addEventListener("click", () => {
-	$("#excuse-input").value = randomItem(PANIC_EXCUSES);
-	sendDraft("excuse", $("#excuse-input").value);
-	$("#excuse-input").focus();
-});
 $("#submit-excuse-button").addEventListener("click", () => {
 	sendAction("excuse", { text: $("#excuse-input").value });
 });
