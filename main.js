@@ -43,6 +43,21 @@ const SCENARIOS = [
 	"I told my dentist I floss daily and now they want to see my technique."
 ];
 
+const REVEAL_NOTICES = [
+	"Oh no...",
+	"The darkness awaits...",
+	"The room falls silent. The truth is next.",
+	"Every excuse casts a shadow...",
+	"Let the guessing begin..."
+];
+const TIME_UP_NOTICES = [
+	"Time's up. The writers have produced pure terror.",
+	"The clock has spoken. The room holds its breath...",
+	"Only suspense remains.",
+	"The ink has dried. The mystery remains...",
+	"Silence... the most suspicious answer of all."
+];
+
 // Expand this local-only library by adding keyword groups and quote arrays.
 const BOT_EXCUSE_LIBRARY = [
 	{
@@ -53,7 +68,7 @@ const BOT_EXCUSE_LIBRARY = [
 			"The office plant looked unwell, so I had to pee in the pot.",
 			"My alarm clock gave birth.",
 			"Idk bro",
-			"I Tesla was rizzing me up",
+			"My Tesla was rizzing me up",
 			"I was talking to my AI girfriend",
 			"I don't get paid enough.",
 			"I was making out with 3 lesbians",
@@ -79,51 +94,57 @@ const BOT_EXCUSE_LIBRARY = [
 		]
 	},
 	{
-		keywords: ["mom", "mother", "dad", "father", "family", "birthday", "parents"],
+		keywords: ["mom", "mom's", "mother", "dad", "dad's", "father", "family", "birthday", "parents"],
 		excuses: [
 			"I am pregnant",
 			"I was focused on my gender swap surgery.",
-			"I got assigned to supervise the dessert table"
+			"I got assigned to supervise the dessert table",
+			"Look we've all been there"
 		]
 	},
 	{
-		keywords: ["school", "class", "teacher", "homework", "exam", "college", "lecture"],
+		keywords: ["school", "scools", "class", "teacher", "homework", "exam", "college", "lecture"],
 		excuses: [
-			"My notes escaped into the wrong folder and are currently being taught as a very niche elective.",
-			"I accidentally studied the syllabus for a class that does not exist until next semester.",
-			"The school printer ate my assignment and left a surprisingly detailed apology."
+			"My dog ate my homework",
+			"My sister ate my homework.",
+			"I made out with my homework",
+			"I've been doing some self reflecting and I think that I hate myself",
+			"I do not get paid enough"
 		]
 	},
 	{
 		keywords: ["move", "moving", "boxes", "apartment", "house", "neighbor"],
 		excuses: [
-			"I labeled every box, but the labels have formed a union and are negotiating new destinations.",
-			"The staircase and my sofa have reached a disagreement that requires a neutral mediator.",
-			"I found one more box, and it appears to contain only smaller boxes and a mysterious kazoo."
+			"Yh bro",
+			"I was arguing with my mirror, he was pretty hot though",
+			"I found one more box, and it appears to contain a kazoo.",
+			"There was a cockroach in the box of hot anime guys",
+			"I do not get paid enough x 10"
 		]
 	},
 	{
 		keywords: ["doctor", "dentist", "appointment", "health", "clinic"],
 		excuses: [
-			"I had to reassure my houseplant that the appointment was not about its leaves.",
-			"The waiting room fish recognized me and requested an update on our previous conversation.",
-			"I accidentally practiced my symptoms as a dramatic monologue and need a moment to return to normal."
+			"I had to reassure my houseplant",
+			"My golden fish drowned.",
+			"I accidentally made a dramatic monologue with my teeth"
 		]
 	},
 	{
 		keywords: ["travel", "flight", "airport", "train", "bus", "trip", "vacation"],
 		excuses: [
-			"My suitcase is packed, but it has not yet agreed to the proposed destination.",
+			"My suitcase is packed, but it has not yet agreed to my proposed destination.",
 			"I followed the airport signs with complete confidence and arrived at a very convincing storage closet.",
-			"The train schedule and my snack schedule are in mediation."
+			"I was hungry",
+			"I suitcase is going to Miami without me :("
 		]
 	},
 	{
 		keywords: ["dog", "cat", "pet", "vet", "puppy", "kitten"],
 		excuses: [
-			"My cat has hidden the keys again and is insisting this is an enrichment activity.",
-			"The dog discovered a second leash and now believes we are running a tiny transportation company.",
-			"My pet sitter sent a photo that requires immediate analysis by the household committee."
+			"My cat has hidden the keys again and is insisting that this is a recreational activity.",
+			"The dog turned out to be gay",
+			"My pet sitter sent me a photo of a monkey and called me gay"
 		]
 	},
 	{
@@ -132,7 +153,17 @@ const BOT_EXCUSE_LIBRARY = [
 			"I saw a pigeon",
 			"Wow that's crazy",
 			"Do you even need an excuse for that? I do it all the time.",
-			"Mistakes in the dark make children"
+			"Mistakes in the dark make children",
+			"I do NOT get paid enough",
+			"Once upon a time, in a magical world far away... Okay my imagination ran out",
+			"I need an eye surgery after that one ngl",
+			"BUDDY YEAH OH NAAHHHH",
+			"My lesbian friends were making out and I decided to join them",
+			"My gay friends were gay",
+			"I was feeling gay",
+			"My gay friends were making out and I wanted to join",
+			"Hurhurhurhurhur",
+			"I was asking girls for their LinkedIn"
 		]
 	}
 ];
@@ -156,6 +187,7 @@ const roomCodeInput = $("#room-code-input");
 const nicknameInput = $("#nickname");
 const inviteNicknameInput = $("#invite-nickname");
 const playerAvatar = $("#player-avatar");
+const brandMark = $(".brand-mark");
 
 let peer = null;
 let localConnection = null;
@@ -170,9 +202,11 @@ let currentView = "home";
 let roomReturnView = "mode";
 let game = createGameState();
 let peerConnections = new Map();
+let inputPhaseKey = "";
 let timerInterval = null;
 let timerProgressKey = "";
 let lastTimerSeconds = null;
+let podiumRevealTimeout = null;
 let toastTimeout = null;
 let leavingRoom = false;
 let peerStage = "idle";
@@ -1053,11 +1087,26 @@ function renderLobby() {
 function renderGame() {
 	if (!isHost && !myPeerId) return;
 	if (game.phase === "lobby") {
+		inputPhaseKey = "";
+		$("#situation-input").value = "";
+		$("#excuse-input").value = "";
 		showView("lobby");
 		renderLobby();
 		return;
 	}
 	showView("game");
+	const nextInputPhaseKey = `${game.round}:${game.phase}:${game.victimId || ""}`;
+	if (nextInputPhaseKey !== inputPhaseKey) {
+		inputPhaseKey = nextInputPhaseKey;
+		if (game.phase === "prompt") $("#situation-input").value = "";
+		if (game.phase === "writing") $("#excuse-input").value = "";
+	}
+	const isFinal = game.phase === "final";
+	const finalRoundResults = game.phase === "roundEnd" && game.round >= game.totalRounds;
+	backNavigation.hidden = isFinal || finalRoundResults;
+	backButton.hidden = isFinal || finalRoundResults;
+	$("#round-timer-bar").hidden = isFinal;
+	$("#game-notice").hidden = isFinal;
 	$("#round-label").textContent = `${game.round}/${game.totalRounds}`;
 	$("#game-notice").textContent = game.notice || "";
 	renderTimer(game.secondsLeft);
@@ -1066,23 +1115,31 @@ function renderGame() {
 		"prompt-stage": game.phase === "prompt",
 		"writing-stage": game.phase === "writing",
 		"reveal-stage": game.phase === "reveal",
-		"results-stage": game.phase === "roundEnd" || game.phase === "final"
+		"results-stage": game.phase === "roundEnd",
+		"podium-stage": isFinal
 	};
 	for (const [id, visible] of Object.entries(stages)) {
 		$(`#${id}`).hidden = !visible;
 	}
 
+	if (!isFinal) {
+		window.clearTimeout(podiumRevealTimeout);
+		podiumRevealTimeout = null;
+		$("#final-podium").dataset.round = "";
+		$("#podium-actions").hidden = true;
+		$("#podium-hint").hidden = true;
+	}
 	if (game.phase === "prompt") renderPromptStage();
 	if (game.phase === "writing") renderWritingStage();
 	if (game.phase === "reveal") renderRevealStage();
-	if (game.phase === "roundEnd" || game.phase === "final") renderResultsStage();
+	if (game.phase === "roundEnd") renderResultsStage();
+	if (isFinal) renderFinalPodium();
 }
 
 function renderPromptStage() {
 	const isVictim = myPeerId === game.victimId;
 	$("#victim-prompt-controls").hidden = !isVictim;
 	$("#prompt-waiting").hidden = isVictim;
-	if (isVictim) $("#situation-input").value = "";
 	if (!isVictim) {
 		const victim = game.players[game.victimId];
 		$("#prompt-waiting").textContent = `Waiting for ${victim?.name || "the player"} to choose a situation...`;
@@ -1185,9 +1242,9 @@ function mySubmissionId() {
 }
 
 function renderResultsStage() {
-	const isFinal = game.phase === "final";
-	$("#results-kicker").textContent = isFinal ? "Final podium" : `Round ${game.round} results`;
-	$("#results-title").textContent = isFinal ? "The excuse champion." : "Who wrote what?!";
+	const isFinalRound = game.round >= game.totalRounds;
+	$("#results-kicker").textContent = isFinalRound ? "Final round results" : `Round ${game.round} results`;
+	$("#results-title").textContent = isFinalRound ? "That's a wrap. Who takes the crown?" : "Who wrote what?!";
 	renderExcuseCards($("#result-cards"), {
 		submissions: game.submissions,
 		interactive: false,
@@ -1197,72 +1254,119 @@ function renderResultsStage() {
 	renderLeaderboard();
 	const winner = game.submissions.find((submission) => submission.id === game.winnerSubmissionId);
 	$("#copy-receipt-button").hidden = !winner;
-	if (isFinal) {
-		$("#advance-button").textContent = "Play again";
-		$("#advance-hint").textContent = isHost ? "Start a fresh match with the same room." : "Waiting for the host to start another match.";
-		$("#advance-button").disabled = !isHost;
+	if (isFinalRound) {
+		$("#advance-button").textContent = "Podium";
+		$("#advance-hint").textContent = isHost ? "See the final standings and celebrate the winners." : "Waiting for the host to reveal the podium.";
 	} else {
-		$("#advance-button").textContent = game.round >= game.totalRounds ? "See final podium" : "Next round";
+		$("#advance-button").textContent = "Next round";
 		$("#advance-hint").textContent = isHost ? "The victim role rotates for the next round." : "Waiting for the host to continue.";
-		$("#advance-button").disabled = !isHost;
 	}
+	$("#advance-button").disabled = !isHost;
 }
 
 function renderLeaderboard() {
 	const list = $("#leaderboard");
 	list.replaceChildren();
 	const players = Object.values(game.players).sort((a, b) => b.score - a.score || a.order - b.order);
-	const isFinal = game.phase === "final";
-	const rankedPlayers = isFinal ? players.slice(3) : players;
-	let scoreRows = list;
-	if (isFinal) {
-		const podium = document.createElement("div");
-		podium.className = "podium";
-		podium.setAttribute("role", "list");
-		podium.setAttribute("aria-label", "Final podium");
-		const podiumPlaces = ["1st place", "2nd place", "3rd place"];
-		players.slice(0, 3).forEach((player, index) => {
-			const entry = document.createElement("div");
-			entry.className = `podium-player podium-player--${["first", "second", "third"][index]}`;
-			entry.setAttribute("role", "listitem");
-			const place = document.createElement("span");
-			place.className = "podium-place";
-			place.textContent = podiumPlaces[index];
-			const avatar = document.createElement("span");
-			avatar.className = "podium-avatar";
-			avatar.setAttribute("aria-hidden", "true");
-			avatar.textContent = player.avatar;
-			const name = document.createElement("span");
-			name.className = "podium-name";
-			name.textContent = player.name;
-			const score = document.createElement("span");
-			score.className = "podium-points";
-			score.textContent = `${player.score.toLocaleString()} pts`;
-			entry.append(place, avatar, name, score);
-			podium.append(entry);
-		});
-		list.append(podium);
-		if (rankedPlayers.length > 0) {
-			scoreRows = document.createElement("div");
-			scoreRows.className = "leaderboard-rest";
-			list.append(scoreRows);
-		}
-	}
-	rankedPlayers.forEach((player, index) => {
-		const row = document.createElement("div");
-		row.className = "score-row";
-		const rank = document.createElement("span");
-		rank.className = "score-rank";
-		rank.textContent = `#${index + (isFinal ? 4 : 1)}`;
-		const name = document.createElement("span");
-		name.className = "score-name";
-		name.textContent = `${player.avatar} ${player.name}${player.connected ? "" : " · disconnected"}`;
-		const score = document.createElement("span");
-		score.className = "score-points";
-		score.textContent = `${player.score.toLocaleString()} pts`;
-		row.append(rank, name, score);
-		scoreRows.append(row);
+	players.forEach((player, index) => {
+		list.append(createScoreRow(player, index + 1));
 	});
+}
+
+function createScoreRow(player, rankNumber) {
+	const row = document.createElement("div");
+	row.className = "score-row";
+	const rank = document.createElement("span");
+	rank.className = "score-rank";
+	rank.textContent = `#${rankNumber}`;
+	const name = document.createElement("span");
+	name.className = "score-name";
+	name.textContent = `${player.avatar} ${player.name}${player.connected ? "" : " · disconnected"}`;
+	const score = document.createElement("span");
+	score.className = "score-points";
+	score.textContent = `${player.score.toLocaleString()} pts`;
+	row.append(rank, name, score);
+	return row;
+}
+
+function renderFinalPodium() {
+	const podium = $("#final-podium");
+	const players = Object.values(game.players).sort((a, b) => b.score - a.score || a.order - b.order);
+	const renderKey = `${game.round}:${game.totalRounds}:${game.winnerSubmissionId || ""}:${players.map((player) => `${player.id}:${player.score}`).join("|")}`;
+	if (podium.dataset.round === renderKey) return;
+	window.clearTimeout(podiumRevealTimeout);
+	podiumRevealTimeout = null;
+	podium.dataset.round = renderKey;
+	podium.replaceChildren();
+
+	const podiumPlaces = ["1st place", "2nd place", "3rd place"];
+	const podiumClasses = ["first", "second", "third"];
+	players.slice(0, 3).forEach((player, index) => {
+		const entry = document.createElement("div");
+		entry.className = `podium-player podium-player--${podiumClasses[index]}`;
+		entry.setAttribute("role", "listitem");
+		const place = document.createElement("span");
+		place.className = "podium-place";
+		place.textContent = podiumPlaces[index];
+		const avatar = document.createElement("span");
+		avatar.className = "podium-avatar";
+		avatar.setAttribute("aria-hidden", "true");
+		avatar.textContent = player.avatar;
+		const name = document.createElement("span");
+		name.className = "podium-name";
+		name.textContent = player.name;
+		const score = document.createElement("span");
+		score.className = "podium-points";
+		score.textContent = `${player.score.toLocaleString()} pts`;
+		entry.append(place, avatar, name, score);
+		podium.append(entry);
+	});
+
+	const remainingPlayers = players.slice(3);
+	const rest = $("#final-leaderboard");
+	rest.replaceChildren();
+	rest.hidden = remainingPlayers.length === 0;
+	if (remainingPlayers.length > 0) {
+		const title = document.createElement("h3");
+		title.className = "podium-leaderboard-title";
+		title.textContent = "And the rest of the room...";
+		rest.append(title);
+		remainingPlayers.forEach((player, index) => rest.append(createScoreRow(player, index + 4)));
+	}
+
+	const actions = $("#podium-actions");
+	const hint = $("#podium-hint");
+	actions.hidden = true;
+	hint.hidden = true;
+	const revealActions = () => {
+		actions.hidden = false;
+		$("#play-again-button").disabled = !isHost;
+		hint.textContent = isHost
+			? "The host can start another match, or everyone can head back to the menu."
+			: "Waiting for the host to play again. You can also exit the room.";
+		hint.hidden = false;
+	};
+	const entries = podium.querySelectorAll(".podium-player");
+	if (entries.length === 0 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+		revealActions();
+		return;
+	}
+	let completedAnimations = 0;
+	for (const entry of entries) {
+		entry.addEventListener("animationend", (event) => {
+			if (event.animationName !== "podium-rise") return;
+			completedAnimations += 1;
+			if (completedAnimations === entries.length) {
+				window.clearTimeout(podiumRevealTimeout);
+				podiumRevealTimeout = null;
+				revealActions();
+			}
+		}, { once: true });
+	}
+	podiumRevealTimeout = window.setTimeout(() => {
+		podiumRevealTimeout = null;
+		revealActions();
+	}, 1900);
 }
 
 function chooseVictim(previousVictimId = null, random = false) {
@@ -1400,8 +1504,8 @@ function beginReveal() {
 	game.votes = {};
 	game.voteMode = currentHumanCount() >= 4;
 	game.notice = game.submissions.length
-		? "Identities hidden. Confidence levels entirely fabricated."
-		: "Time's up. The writers have produced only suspense.";
+		? randomItem(REVEAL_NOTICES)
+		: randomItem(TIME_UP_NOTICES);
 	broadcastState();
 	if (game.submissions.length === 0) {
 		finishRound(null);
@@ -1424,6 +1528,10 @@ function finishVoting() {
 		if (counts.has(submissionId)) counts.set(submissionId, counts.get(submissionId) + 1);
 	}
 	const maxVotes = Math.max(0, ...counts.values());
+	if (maxVotes === 0) {
+		finishRound(null);
+		return;
+	}
 	const leaders = game.submissions.filter((submission) => counts.get(submission.id) === maxVotes);
 	const winner = leaders.length ? randomItem(leaders) : null;
 	finishRound(winner?.id || null);
@@ -1887,6 +1995,15 @@ initializeAmbientDots();
 playerAvatar.addEventListener("animationend", (event) => {
 	if (event.animationName === "avatar-change") playerAvatar.classList.remove("avatar-changing");
 });
+brandMark.addEventListener("pointerup", (event) => {
+	if (event.pointerType !== "touch" && event.pointerType !== "pen") return;
+	brandMark.classList.remove("brand-mark-tapping");
+	void brandMark.offsetWidth;
+	brandMark.classList.add("brand-mark-tapping");
+});
+brandMark.addEventListener("animationend", (event) => {
+	if (event.animationName === "brand-mark-tap") brandMark.classList.remove("brand-mark-tapping");
+});
 if (window.location.protocol === "file:") $("#show-qr-button").hidden = true;
 $("#play-button").addEventListener("click", continueToMode);
 $("#nickname").addEventListener("keydown", (event) => {
@@ -1919,9 +2036,12 @@ $("#invite-join-form").addEventListener("submit", (event) => {
 	setupGuest(inviteRoomCode, inviteNicknameInput.value);
 });
 $("#start-game-button").addEventListener("click", startGame);
+$("#copy-room-code-button").addEventListener("click", () => {
+	copyWithFeedback(roomCode, "Room code copied.");
+});
 $("#copy-invite-button").addEventListener("click", () => {
 	const message = window.location.protocol === "file:"
-		? "Room code copied. For other devices, publish this page on HTTPS first."
+		? "Invite instructions copied. For other devices, publish this page on HTTPS first."
 		: "Invite link copied.";
 	copyWithFeedback(inviteText(), message);
 });
@@ -1955,6 +2075,8 @@ $("#submit-excuse-button").addEventListener("click", () => {
 });
 $("#advance-button").addEventListener("click", advanceMatch);
 $("#copy-receipt-button").addEventListener("click", copyWinningReceipt);
+$("#exit-room-button").addEventListener("click", () => leaveRoom());
+$("#play-again-button").addEventListener("click", advanceMatch);
 $("#device-check-button").addEventListener("click", runDeviceCheck);
 if (reconnectButton) reconnectButton.addEventListener("click", retrySignaling);
 

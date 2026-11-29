@@ -54,6 +54,7 @@
 					<label class="sr-only" for="nickname">Your name (leave blank for a random name)</label>
 					<input id="nickname" class="player-name-input" maxlength="18" autocomplete="nickname" placeholder="Your name (optional)">
 					<button id="play-button" class="button play-button" type="button">Play</button>
+					<p class="play-disclaimer">This game is purely satirical. Nothing here should be taken seriously.</p>
 				</div>
 			</section>
 
@@ -113,6 +114,7 @@
 				<p class="subtle">Share the link or let them scan to join.</p>
 				<div id="room-code" class="room-code" aria-label="Room code">------</div>
 				<div class="top-actions">
+					<button id="copy-room-code-button" class="button ghost small" type="button">Copy room code</button>
 					<button id="copy-invite-button" class="button ghost small" type="button">Copy invite link</button>
 					<button id="show-qr-button" class="button ghost small" type="button">Show QR code</button>
 					<button id="room-settings-button" class="button settings-button small" type="button" aria-expanded="false" aria-controls="room-settings-panel" hidden>Room settings</button>
@@ -223,6 +225,19 @@
 						<button id="advance-button" class="button mint" type="button">Next round</button>
 					</div>
 					<p id="advance-hint" class="status-line"></p>
+				</section>
+
+				<section id="podium-stage" class="podium-screen" aria-labelledby="podium-title" hidden>
+					<p class="kicker">The final standings</p>
+					<h2 id="podium-title">Time to crown a champion!</h2>
+					<p class="podium-intro">The excuses are in. Here are this match's top players.</p>
+					<div id="final-podium" class="podium final-podium" role="list" aria-label="Final podium"></div>
+					<div id="final-leaderboard" class="podium-leaderboard" hidden></div>
+					<div id="podium-actions" class="form-actions podium-actions" hidden>
+						<button id="exit-room-button" class="button ghost" type="button">Exit room</button>
+						<button id="play-again-button" class="button mint" type="button">Play again</button>
+					</div>
+					<p id="podium-hint" class="status-line" hidden></p>
 				</section>
 			</section>
 		</main>
