@@ -93,13 +93,13 @@
 				<h1 tabindex="-1">Join a game</h1>
 				<form id="join-form" class="join-form">
 					<label for="room-code-input">Room code</label>
-					<input id="room-code-input" class="code-input" maxlength="6" autocomplete="off" autocapitalize="characters" placeholder="ABCDEF" aria-describedby="room-code-hint">
+					<input id="room-code-input" class="code-input" type="text" inputmode="text" maxlength="6" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="ABCDEF" aria-describedby="room-code-hint">
 					<p id="room-code-hint" class="subtle">Ask the host for their six-letter code.</p>
 					<button id="join-button" class="button play-button" type="submit">Join game</button>
 				</form>
 				<details class="home-help">
 					<summary>Having trouble connecting?</summary>
-					<p>Check whether this browser and network can make a game connection.</p>
+					<p>Check browser support and PeerJS signaling. The test cannot verify the direct connection to another player.</p>
 					<button id="device-check-button" class="button ghost small" type="button">Check this browser</button>
 					<pre id="device-check-result" class="device-diagnostics" hidden></pre>
 				</details>

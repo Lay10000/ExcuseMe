@@ -125,15 +125,15 @@ const BOT_EXCUSE_LIBRARY = [
 	{
 		keywords: ["doctor", "dentist", "appointment", "health", "clinic"],
 		excuses: [
-			"I had to reassure my houseplant",
+			"I had to kiss my houseplant",
 			"My golden fish drowned.",
-			"I accidentally made a dramatic monologue with my teeth"
+			"I accidentally made a dramatic monologue with my lesbian daughter"
 		]
 	},
 	{
 		keywords: ["travel", "flight", "airport", "train", "bus", "trip", "vacation"],
 		excuses: [
-			"My suitcase is packed, but it has not yet agreed to my proposed destination.",
+			"My suitcase is gay",
 			"I followed the airport signs with complete confidence and arrived at a very convincing storage closet.",
 			"I was hungry",
 			"I suitcase is going to Miami without me :("
@@ -163,7 +163,18 @@ const BOT_EXCUSE_LIBRARY = [
 			"I was feeling gay",
 			"My gay friends were making out and I wanted to join",
 			"Hurhurhurhurhur",
-			"I was asking girls for their LinkedIn"
+			"I was asking girls for their LinkedIn",
+			"I dropped my soap and had to think about my life for 40 minutes",
+			"I was downloading GTA7",
+			"I was trying to remember Victoria's Secret",
+			"No hablo English bro sorry",
+			"Wait what did you say? I was gay",
+			"Blub blub blub I am a fish",
+			"I had to go wash my goldfish",
+			"A mosquito bit me so I bit him back",
+			"My mom said I'm too handsome for that",
+			"A seagull stole my virginity",
+			"I was busy barking at stray dogs to assert dominance"
 		]
 	}
 ];
@@ -187,6 +198,7 @@ const roomCodeInput = $("#room-code-input");
 const nicknameInput = $("#nickname");
 const inviteNicknameInput = $("#invite-nickname");
 const playerAvatar = $("#player-avatar");
+const randomizeAvatarButton = $("#randomize-avatar-button");
 const brandMark = $(".brand-mark");
 
 let peer = null;
@@ -389,6 +401,9 @@ function randomizePlayerAvatar() {
 	playerAvatar.textContent = selectedAvatar;
 	playerAvatar.setAttribute("aria-label", `Your character: ${selectedAvatar}`);
 	playerAvatar.classList.remove("avatar-changing");
+	randomizeAvatarButton.classList.remove("is-shuffling");
+	void randomizeAvatarButton.offsetWidth;
+	randomizeAvatarButton.classList.add("is-shuffling");
 	window.requestAnimationFrame(() => playerAvatar.classList.add("avatar-changing"));
 }
 
@@ -459,14 +474,46 @@ function handlePeerError(error) {
 		? "That room code isn't online. Check the code and try again."
 		: error.type === "unavailable-id"
 			? "That room code is already in use. Leave and create another room."
-			: descriptions[error.type] || `Peer connection failed (${error.type || "unknown error"}). Check the device network and browser restrictions.`;
+			: error.type === "webrtc"
+				? "PeerJS signaling worked, but the direct connection to the other player failed. Ask IT whether browser WebRTC/STUN traffic can be allowed; this game has no TURN relay."
+				: descriptions[error.type] || `Peer connection failed (${error.type || "unknown error"}). Check the device network and browser restrictions.`;
 	setConnectionStatus(error.type === "peer-unavailable" ? "Room not found" : "Connection problem", "error");
 	showToast(message, "error");
 }
 
-function runDeviceCheck() {
+function checkPeerSignaling(timeoutMs = 8000) {
+	return new Promise((resolve) => {
+		let testPeer;
+		let settled = false;
+		const timeoutId = window.setTimeout(() => finish(false, "timeout"), timeoutMs);
+
+		function finish(connected, reason = "") {
+			if (settled) return;
+			settled = true;
+			window.clearTimeout(timeoutId);
+			if (testPeer && !testPeer.destroyed) testPeer.destroy();
+			resolve({ connected, reason });
+		}
+
+		try {
+			testPeer = new window.Peer(undefined, PEER_OPTIONS);
+			testPeer.on("open", () => finish(true));
+			testPeer.on("error", (error) => finish(false, error.type || "connection error"));
+		} catch (error) {
+			console.warn("PeerJS signaling check could not start:", error);
+			finish(false, "could not start");
+		}
+	});
+}
+
+async function runDeviceCheck() {
 	const result = $("#device-check-result");
+	const button = $("#device-check-button");
 	const RTCPeerConnectionClass = window.RTCPeerConnection || window.webkitRTCPeerConnection;
+	button.disabled = true;
+	button.textContent = "Checking…";
+	result.hidden = false;
+	result.textContent = "Checking browser support and PeerJS signaling…";
 	const checks = [
 		["Page served over HTTPS", window.location.protocol === "https:"],
 		["Secure browser context", Boolean(window.isSecureContext)],
@@ -489,13 +536,20 @@ function runDeviceCheck() {
 			if (testPeer) testPeer.close();
 		}
 	}
-	checks.push(["WebRTC data channel can be created", dataChannelAvailable]);
+	checks.push(["Local WebRTC data channel API", dataChannelAvailable]);
 
+	if (typeof window.Peer === "function" && navigator.onLine) {
+		const signaling = await checkPeerSignaling();
+		checks.push([`PeerJS signaling over WSS${signaling.reason ? ` (${signaling.reason})` : ""}`, signaling.connected]);
+	} else {
+		checks.push(["PeerJS signaling over WSS", false]);
+	}
 	const lines = checks.map(([label, passed]) => `${passed ? "PASS" : "CHECK"}  ${label}`);
-	lines.push("", "These are local browser checks, not a test of the school's network path.");
-	lines.push("If all pass but joining fails, compare this with your phone and ask school IT about PeerJS signaling and WebRTC restrictions.");
+	lines.push("", "This confirms browser support and PeerJS signaling, not a connection to another player.");
+	lines.push("If signaling passes but joining fails on school Wi-Fi, the network may block direct WebRTC/STUN. The no-cost option is to ask IT to allow browser peer traffic; otherwise a TURN relay is needed.");
 	result.textContent = lines.join("\n");
-	result.hidden = false;
+	button.disabled = false;
+	button.textContent = "Check this browser";
 }
 
 function attachPeerEvents(instance) {
@@ -1994,6 +2048,9 @@ playerAvatar.textContent = selectedAvatar;
 initializeAmbientDots();
 playerAvatar.addEventListener("animationend", (event) => {
 	if (event.animationName === "avatar-change") playerAvatar.classList.remove("avatar-changing");
+});
+randomizeAvatarButton.addEventListener("animationend", (event) => {
+	if (event.animationName === "shuffle-spin") randomizeAvatarButton.classList.remove("is-shuffling");
 });
 brandMark.addEventListener("pointerup", (event) => {
 	if (event.pointerType !== "touch" && event.pointerType !== "pen") return;
