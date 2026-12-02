@@ -2,6 +2,9 @@ const ROOM_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ";
 const ROOM_CODE_LENGTH = 6;
 const MAX_PLAYERS = 10;
 const MAX_ROUNDS = 15;
+const VALIDATIONS_PER_EXCUSE = 2;
+const VALIDATION_POINTS = 200;
+const MAX_SCORE = MAX_ROUNDS * (1000 + VALIDATIONS_PER_EXCUSE * VALIDATION_POINTS);
 const DEFAULT_PROMPT_SECONDS = 70;
 const DEFAULT_WRITING_SECONDS = 45;
 const MIN_PHASE_SECONDS = 15;
@@ -326,6 +329,7 @@ function createGameState() {
 		submissions: [],
 		drafts: {},
 		votes: {},
+		validations: {},
 		voteMode: false,
 		winnerSubmissionId: null,
 		notice: "",
@@ -400,10 +404,10 @@ function randomizePlayerAvatar() {
 	selectedAvatar = randomItem(AVATARS.filter((avatar) => avatar !== selectedAvatar));
 	playerAvatar.textContent = selectedAvatar;
 	playerAvatar.setAttribute("aria-label", `Your character: ${selectedAvatar}`);
-	playerAvatar.classList.remove("avatar-changing");
 	randomizeAvatarButton.classList.remove("is-shuffling");
 	void randomizeAvatarButton.offsetWidth;
 	randomizeAvatarButton.classList.add("is-shuffling");
+	playerAvatar.classList.remove("avatar-changing");
 	window.requestAnimationFrame(() => playerAvatar.classList.add("avatar-changing"));
 }
 
@@ -837,7 +841,9 @@ function makeSnapshot(recipientId) {
 			id: submission.id,
 			text: submission.text,
 			confidence: submission.confidence,
-			authorName: showAuthors ? game.players[submission.authorId]?.name || "Disconnected player" : null
+			authorName: showAuthors ? game.players[submission.authorId]?.name || "Disconnected player" : null,
+			validationCount: (game.validations[submission.id] || []).length,
+			validatedByMe: (game.validations[submission.id] || []).includes(recipientId)
 		})),
 		votesReceived: Object.keys(game.votes).length,
 		votesExpected: expectedVoters().length,
@@ -897,7 +903,7 @@ function normalizeSnapshot(snapshot) {
 		if (!id || id.length > 128 || !isRecord(player) || player.id !== id ||
 			typeof player.connected !== "boolean" || typeof player.host !== "boolean" ||
 			typeof player.isBot !== "boolean" ||
-			!Number.isInteger(player.score) || player.score < 0 || player.score > MAX_ROUNDS * 1000 ||
+			!Number.isInteger(player.score) || player.score < 0 || player.score > MAX_SCORE ||
 			!Number.isInteger(player.order) || player.order < 0 || player.order >= MAX_PLAYERS) {
 			throw new Error("Invalid player data.");
 		}
@@ -930,11 +936,19 @@ function normalizeSnapshot(snapshot) {
 			typeof submission.confidence !== "string" || !/^(9[6-9]\.\d|100\.0)$/.test(submission.confidence)) {
 			throw new Error("Invalid submission metadata.");
 		}
+		const validationCount = submission.validationCount === undefined ? 0 : submission.validationCount;
+		const validatedByMe = submission.validatedByMe === undefined ? false : submission.validatedByMe;
+		if (!Number.isInteger(validationCount) || validationCount < 0 ||
+			validationCount > VALIDATIONS_PER_EXCUSE || typeof validatedByMe !== "boolean") {
+			throw new Error("Invalid submission validations.");
+		}
 		submissionIds.add(submission.id);
 		return {
 			id: submission.id,
 			text: boundedString(submission.text, 400, "excuse"),
 			confidence: submission.confidence,
+			validationCount,
+			validatedByMe,
 			authorName: submission.authorName === null
 				? null
 				: boundedString(submission.authorName, 18, "submission author")
@@ -1048,12 +1062,18 @@ function renderTimer(seconds) {
 				: remaining;
 	const progress = duration > 0 ? Math.max(0, Math.min(1, remaining / duration)) : 0;
 	const progressKey = `${game.phase}:${duration}`;
-	if (progressKey !== timerProgressKey || lastTimerSeconds === null || remaining > lastTimerSeconds + 1) {
+	if (!timerBar.getClientRects().length) {
 		timerFill.style.transition = "none";
 		timerFill.style.width = `${progress * 100}%`;
-		timerFill.getBoundingClientRect();
-		timerFill.style.transition = `width ${remaining * 1000}ms linear, background-color 220ms ease`;
-		timerFill.style.width = "0%";
+		timerProgressKey = "";
+	} else {
+		if (progressKey !== timerProgressKey || lastTimerSeconds === null || remaining > lastTimerSeconds + 1) {
+			timerFill.style.transition = "none";
+			timerFill.style.width = `${progress * 100}%`;
+			timerFill.getBoundingClientRect();
+		}
+		timerFill.style.transition = "width 1s linear, background-color 220ms ease";
+		timerFill.style.width = `${progress * 100}%`;
 		timerProgressKey = progressKey;
 	}
 	lastTimerSeconds = remaining;
@@ -1141,6 +1161,7 @@ function renderLobby() {
 function renderGame() {
 	if (!isHost && !myPeerId) return;
 	if (game.phase === "lobby") {
+		resetFinalPodiumReveal();
 		inputPhaseKey = "";
 		$("#situation-input").value = "";
 		$("#excuse-input").value = "";
@@ -1156,6 +1177,7 @@ function renderGame() {
 		if (game.phase === "writing") $("#excuse-input").value = "";
 	}
 	const isFinal = game.phase === "final";
+	gameView.classList.toggle("victory-reveal", isFinal);
 	const finalRoundResults = game.phase === "roundEnd" && game.round >= game.totalRounds;
 	backNavigation.hidden = isFinal || finalRoundResults;
 	backButton.hidden = isFinal || finalRoundResults;
@@ -1177,11 +1199,7 @@ function renderGame() {
 	}
 
 	if (!isFinal) {
-		window.clearTimeout(podiumRevealTimeout);
-		podiumRevealTimeout = null;
-		$("#final-podium").dataset.round = "";
-		$("#podium-actions").hidden = true;
-		$("#podium-hint").hidden = true;
+		resetFinalPodiumReveal();
 	}
 	if (game.phase === "prompt") renderPromptStage();
 	if (game.phase === "writing") renderWritingStage();
@@ -1220,15 +1238,19 @@ function renderWritingStage() {
 function renderRevealStage() {
 	const isVictim = myPeerId === game.victimId;
 	const canVote = game.voteMode && !isVictim;
-	$("#reveal-instructions").textContent = game.voteMode
+	const decisionInstructions = game.voteMode
 		? canVote ? "Pick the excuse you'd trust in a completely imaginary court. You cannot vote for your own." : "The writers are voting anonymously. The victim is off the hook for this decision."
 		: isVictim ? "Choose the best excuse. The writers' identities are hidden until after your pick." : "The victim is reading the anonymous excuses and will choose the winner.";
+	$("#reveal-instructions").textContent = `${decisionInstructions} Validate other players' excuses for +${VALIDATION_POINTS} points each; each excuse can receive ${VALIDATIONS_PER_EXCUSE} validations from different players.`;
 	renderExcuseCards($("#reveal-cards"), {
 		submissions: game.submissions,
 		interactive: canVote || (!game.voteMode && isVictim),
+		showValidations: true,
+		allowValidation: true,
 		showAuthors: false,
 		winnerId: null,
-		onPick: (id) => sendAction(game.voteMode ? "vote" : "select-winner", { submissionId: id })
+		onPick: (id) => sendAction(game.voteMode ? "vote" : "select-winner", { submissionId: id }),
+		onValidate: (id) => sendAction("validate", { submissionId: id })
 	});
 	const currentVote = myVoteId();
 	const ownVote = game.submissions.find((submission) => submission.id === currentVote);
@@ -1255,6 +1277,34 @@ function renderExcuseCards(container, options) {
 		text.className = "excuse-copy";
 		text.textContent = submission.text;
 		card.append(confidence, text);
+		if (options.showValidations) {
+			const validationCount = isHost
+				? (game.validations[submission.id] || []).length
+				: submission.validationCount || 0;
+			const validatedByMe = isHost
+				? (game.validations[submission.id] || []).includes(myPeerId)
+				: Boolean(submission.validatedByMe);
+			const isOwnSubmission = mySubmissionId() === submission.id;
+			const validationProgress = document.createElement("p");
+			validationProgress.className = "validation-progress";
+			validationProgress.textContent = `${validationCount}/${VALIDATIONS_PER_EXCUSE} validations · +${validationCount * VALIDATION_POINTS} pts`;
+			card.append(validationProgress);
+			if (options.allowValidation) {
+				const button = document.createElement("button");
+				button.type = "button";
+				button.className = "button validation-button";
+				button.disabled = isOwnSubmission || validatedByMe || validationCount >= VALIDATIONS_PER_EXCUSE;
+				button.textContent = isOwnSubmission
+					? "Your excuse"
+					: validatedByMe
+						? "Already validated"
+						: validationCount >= VALIDATIONS_PER_EXCUSE
+							? "Fully validated"
+							: `Validate · +${VALIDATION_POINTS}`;
+				button.addEventListener("click", () => options.onValidate(submission.id));
+				card.append(button);
+			}
+		}
 		if (options.showAuthors) {
 			const author = document.createElement("p");
 			author.className = "excuse-author";
@@ -1302,6 +1352,7 @@ function renderResultsStage() {
 	renderExcuseCards($("#result-cards"), {
 		submissions: game.submissions,
 		interactive: false,
+		showValidations: true,
 		showAuthors: true,
 		winnerId: game.winnerSubmissionId
 	});
@@ -1343,6 +1394,37 @@ function createScoreRow(player, rankNumber) {
 	return row;
 }
 
+function resetFinalPodiumReveal() {
+	window.clearTimeout(podiumRevealTimeout);
+	podiumRevealTimeout = null;
+	gameView.classList.remove("victory-reveal");
+	const podium = $("#final-podium");
+	podium.dataset.round = "";
+	podium.classList.remove("is-teasing", "is-crowned");
+	podium.removeAttribute("aria-hidden");
+	$("#podium-confetti").replaceChildren();
+	$("#podium-actions").hidden = true;
+	$("#podium-hint").hidden = true;
+	$("#podium-title").textContent = "Time to crown a champion!";
+	$("#podium-intro").textContent = "The excuses are in. Here are this match's top players.";
+}
+
+function launchVictoryConfetti(layer) {
+	const colors = ["#f5c928", "#fff8df", "#20b8eb", "#ed8b72", "#8fe0bb"];
+	const count = window.matchMedia("(max-width: 640px)").matches ? 32 : 52;
+	for (let index = 0; index < count; index += 1) {
+		const piece = document.createElement("span");
+		piece.className = "victory-confetti-piece";
+		piece.style.left = `${Math.random() * 100}%`;
+		piece.style.backgroundColor = colors[index % colors.length];
+		piece.style.animationDelay = `${Math.random() * 360}ms`;
+		piece.style.setProperty("--confetti-drift", `${Math.round(Math.random() * 180 - 90)}px`);
+		piece.style.setProperty("--confetti-spin", `${Math.round(Math.random() * 720 + 360)}deg`);
+		piece.addEventListener("animationend", () => piece.remove(), { once: true });
+		layer.append(piece);
+	}
+}
+
 function renderFinalPodium() {
 	const podium = $("#final-podium");
 	const players = Object.values(game.players).sort((a, b) => b.score - a.score || a.order - b.order);
@@ -1351,7 +1433,15 @@ function renderFinalPodium() {
 	window.clearTimeout(podiumRevealTimeout);
 	podiumRevealTimeout = null;
 	podium.dataset.round = renderKey;
+	podium.classList.remove("is-crowned");
+	podium.classList.add("is-teasing");
+	podium.setAttribute("aria-hidden", "true");
 	podium.replaceChildren();
+
+	const spotlight = document.createElement("div");
+	spotlight.className = "podium-spotlight";
+	spotlight.setAttribute("aria-hidden", "true");
+	podium.append(spotlight);
 
 	const podiumPlaces = ["1st place", "2nd place", "3rd place"];
 	const podiumClasses = ["first", "second", "third"];
@@ -1372,7 +1462,15 @@ function renderFinalPodium() {
 		const score = document.createElement("span");
 		score.className = "podium-points";
 		score.textContent = `${player.score.toLocaleString()} pts`;
-		entry.append(place, avatar, name, score);
+		if (index === 0) {
+			const crown = document.createElement("span");
+			crown.className = "podium-crown";
+			crown.setAttribute("aria-hidden", "true");
+			crown.textContent = "👑";
+			entry.append(place, crown, avatar, name, score);
+		} else {
+			entry.append(place, avatar, name, score);
+		}
 		podium.append(entry);
 	});
 
@@ -1388,11 +1486,24 @@ function renderFinalPodium() {
 		remainingPlayers.forEach((player, index) => rest.append(createScoreRow(player, index + 4)));
 	}
 
+	$("#podium-title").textContent = "The room has spoken...";
+	$("#podium-intro").textContent = "The spotlight is searching for this match's champion.";
 	const actions = $("#podium-actions");
 	const hint = $("#podium-hint");
+	const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 	actions.hidden = true;
 	hint.hidden = true;
-	const revealActions = () => {
+	const revealWinner = () => {
+		podiumRevealTimeout = null;
+		podium.classList.remove("is-teasing");
+		podium.classList.add("is-crowned");
+		podium.removeAttribute("aria-hidden");
+		const champion = players[0];
+		$("#podium-title").textContent = champion ? `The crown goes to ${champion.name}!` : "The match is complete!";
+		$("#podium-intro").textContent = champion
+			? `${champion.score.toLocaleString()} points. The room's most convincing chaos agent.`
+			: "Thanks for playing!";
+		if (champion && !prefersReducedMotion) launchVictoryConfetti($("#podium-confetti"));
 		actions.hidden = false;
 		$("#play-again-button").disabled = !isHost;
 		hint.textContent = isHost
@@ -1400,27 +1511,11 @@ function renderFinalPodium() {
 			: "Waiting for the host to play again. You can also exit the room.";
 		hint.hidden = false;
 	};
-	const entries = podium.querySelectorAll(".podium-player");
-	if (entries.length === 0 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-		revealActions();
+	if (players.length === 0 || prefersReducedMotion) {
+		revealWinner();
 		return;
 	}
-	let completedAnimations = 0;
-	for (const entry of entries) {
-		entry.addEventListener("animationend", (event) => {
-			if (event.animationName !== "podium-rise") return;
-			completedAnimations += 1;
-			if (completedAnimations === entries.length) {
-				window.clearTimeout(podiumRevealTimeout);
-				podiumRevealTimeout = null;
-				revealActions();
-			}
-		}, { once: true });
-	}
-	podiumRevealTimeout = window.setTimeout(() => {
-		podiumRevealTimeout = null;
-		revealActions();
-	}, 1900);
+	podiumRevealTimeout = window.setTimeout(revealWinner, 3600);
 }
 
 function chooseVictim(previousVictimId = null, random = false) {
@@ -1479,6 +1574,7 @@ function startGame() {
 	game.prompt = "";
 	game.submissions = [];
 	game.votes = {};
+	game.validations = {};
 	game.drafts = {};
 	game.voteMode = false;
 	game.winnerSubmissionId = null;
@@ -1499,6 +1595,7 @@ function submitPrompt(playerId, prompt) {
 	game.prompt = cleaned;
 	game.submissions = [];
 	game.votes = {};
+	game.validations = {};
 	game.drafts = {};
 	game.phase = "writing";
 	addBotSubmissions();
@@ -1556,6 +1653,7 @@ function beginReveal() {
 	game.phase = "reveal";
 	game.submissions = shuffle(game.submissions);
 	game.votes = {};
+	game.validations = {};
 	game.voteMode = currentHumanCount() >= 4;
 	game.notice = game.submissions.length
 		? randomItem(REVEAL_NOTICES)
@@ -1615,6 +1713,7 @@ function advanceMatch() {
 		game.prompt = "";
 		game.submissions = [];
 		game.votes = {};
+		game.validations = {};
 		game.drafts = {};
 		game.voteMode = false;
 		game.winnerSubmissionId = null;
@@ -1636,6 +1735,7 @@ function advanceMatch() {
 	game.prompt = "";
 	game.submissions = [];
 	game.votes = {};
+	game.validations = {};
 	game.drafts = {};
 	game.voteMode = false;
 	game.winnerSubmissionId = null;
@@ -1683,6 +1783,21 @@ function handleHostAction(playerId, action, payload) {
 				if (expectedVoters().every((id) => game.votes[id])) finishVoting();
 			}
 			break;
+		case "validate":
+			if (game.phase === "reveal") {
+				const submission = game.submissions.find((item) => item.id === payload.submissionId);
+				if (!submission || submission.authorId === playerId) return;
+				const validators = game.validations[submission.id] || [];
+				if (validators.includes(playerId) || validators.length >= VALIDATIONS_PER_EXCUSE) return;
+				const author = game.players[submission.authorId];
+				if (!author) return;
+				validators.push(playerId);
+				game.validations[submission.id] = validators;
+				author.score += VALIDATION_POINTS;
+				game.notice = `An excuse gained ${VALIDATION_POINTS} validation points.`;
+				broadcastState();
+			}
+			break;
 		default:
 			console.warn("Ignored unknown game action:", action);
 	}
@@ -1725,6 +1840,7 @@ function handlePlayerDisconnect(id) {
 		game.prompt = "";
 		game.submissions = [];
 		game.votes = {};
+		game.validations = {};
 		game.drafts = {};
 		game.voteMode = false;
 		game.winnerSubmissionId = null;
@@ -1742,6 +1858,7 @@ function handlePlayerDisconnect(id) {
 			game.prompt = "";
 			game.submissions = [];
 			game.votes = {};
+			game.validations = {};
 			game.drafts = {};
 			game.notice = `${name} disconnected. The round restarts with a new victim.`;
 			startPromptTimer();
@@ -2050,7 +2167,7 @@ playerAvatar.addEventListener("animationend", (event) => {
 	if (event.animationName === "avatar-change") playerAvatar.classList.remove("avatar-changing");
 });
 randomizeAvatarButton.addEventListener("animationend", (event) => {
-	if (event.animationName === "shuffle-spin") randomizeAvatarButton.classList.remove("is-shuffling");
+	if (event.animationName === "shuffle-turn") randomizeAvatarButton.classList.remove("is-shuffling");
 });
 brandMark.addEventListener("pointerup", (event) => {
 	if (event.pointerType !== "touch" && event.pointerType !== "pen") return;

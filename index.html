@@ -10,12 +10,24 @@
 	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 	<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 	<link rel="stylesheet" href="styles.css">
+	<script src="loading.js"></script>
 	<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" integrity="sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR" crossorigin="anonymous" defer></script>
 	<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js" integrity="sha384-3zSEDfvllQohrq0PHL1fOXJuC/jSOO34H46t6UQfobFOmxE5BpjjaIJY5F2/bMnU" crossorigin="anonymous" defer></script>
 	<script src="main.js" defer></script>
 </head>
 <body>
 	<canvas id="ambient-dots" class="ambient-dots" aria-hidden="true"></canvas>
+	<div id="loading-overlay" class="loading-overlay" role="status" aria-live="polite" hidden>
+		<div class="loading-content">
+			<div class="loading-ring" aria-hidden="true">
+				<span class="loading-segment"></span>
+				<span class="loading-segment"></span>
+				<span class="loading-segment"></span>
+				<span class="loading-segment"></span>
+			</div>
+			<p class="loading-label">Getting the game ready…</p>
+		</div>
+	</div>
 	<div class="shell">
 		<header class="topbar">
 			<div class="brand">
@@ -49,7 +61,7 @@
 				<div class="player-picker">
 					<div class="avatar-choice">
 						<div id="player-avatar" class="player-character" role="img" aria-label="Your character"></div>
-						<button id="randomize-avatar-button" class="shuffle-button" type="button" aria-label="Choose another random character" title="Choose another character">↻</button>
+						<button id="randomize-avatar-button" class="shuffle-button" type="button" aria-label="Choose another random character" title="Choose another character"><span aria-hidden="true">↻</span></button>
 					</div>
 					<label class="sr-only" for="nickname">Your name (leave blank for a random name)</label>
 					<input id="nickname" class="player-name-input" maxlength="18" autocomplete="nickname" placeholder="Your name (optional)">
@@ -228,9 +240,10 @@
 				</section>
 
 				<section id="podium-stage" class="podium-screen" aria-labelledby="podium-title" hidden>
+					<div id="podium-confetti" class="podium-confetti" aria-hidden="true"></div>
 					<p class="kicker">The final standings</p>
-					<h2 id="podium-title">Time to crown a champion!</h2>
-					<p class="podium-intro">The excuses are in. Here are this match's top players.</p>
+					<h2 id="podium-title" aria-live="polite">Time to crown a champion!</h2>
+					<p id="podium-intro" class="podium-intro">The excuses are in. Here are this match's top players.</p>
 					<div id="final-podium" class="podium final-podium" role="list" aria-label="Final podium"></div>
 					<div id="final-leaderboard" class="podium-leaderboard" hidden></div>
 					<div id="podium-actions" class="form-actions podium-actions" hidden>
