@@ -2,15 +2,27 @@ const ROOM_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ";
 const ROOM_CODE_LENGTH = 6;
 const MAX_PLAYERS = 10;
 const MAX_ROUNDS = 15;
-const VALIDATIONS_PER_EXCUSE = 2;
-const VALIDATION_POINTS = 200;
-const MAX_SCORE = MAX_ROUNDS * (1000 + VALIDATIONS_PER_EXCUSE * VALIDATION_POINTS);
+const GAME_MODES = ["storyteller", "random"];
+const VOTE_TYPES = ["down", "meh", "up"];
+const VOTE_POINTS = { up: 100, meh: 30, down: 0 };
+const STORYTELLER_UP_MULTIPLIER = 2;
+const EMPTY_SITUATION_PENALTY = 100;
+const MAX_SCORE = MAX_ROUNDS * MAX_PLAYERS * VOTE_POINTS.up * STORYTELLER_UP_MULTIPLIER;
+const MIN_SCORE = -MAX_ROUNDS * EMPTY_SITUATION_PENALTY;
+const SITUATION_MAX_LENGTH = 160;
+const EXCUSE_MAX_LENGTH = 150;
 const DEFAULT_PROMPT_SECONDS = 70;
 const DEFAULT_WRITING_SECONDS = 45;
 const MIN_PHASE_SECONDS = 15;
 const MAX_PHASE_SECONDS = 120;
 const PHASE_SECONDS_STEP = 5;
-const VOTING_SECONDS = 30;
+const CARD_VOTE_SECONDS = 12;
+const CARD_READ_DELAY_MS = 1500;
+const CARD_STAMP_MS = 1900;
+const BOT_STORYTELLER_DELAY_MS = 2500;
+const REACTION_EMOJIS = ["😂", "💀", "🔥", "👏", "😬", "🤡"];
+const REACTION_COOLDOWN_MS = 700;
+const STAMP_LABELS = { approved: "Approved", meh: "Meh", busted: "Busted" };
 const AVATARS = ["🦊", "🐸", "🦄", "🐙", "🦁", "🐼", "🐨", "🐯", "🐵", "🐲", "🐧", "🦉"];
 const RANDOM_PLAYER_NAMES = ["Mischief Mouse", "Captain Pickle", "Noodle Wizard", "Sneaky Squirrel", "Bouncy Bean", "Jellybean Knight", "Dizzy Dragon", "Mystery Goose"];
 const BOT_NAMES = ["Mildly Suspicious", "The Excuse Intern", "Captain Alibi", "Definitely Busy", "Calendar Goblin", "Plausible-ish"];
@@ -44,21 +56,6 @@ const SCENARIOS = [
 	"I accidentally joined a neighborhood committee and they made me treasurer.",
 	"I have been arguing with a self-checkout machine for twenty minutes.",
 	"I told my dentist I floss daily and now they want to see my technique."
-];
-
-const REVEAL_NOTICES = [
-	"Oh no...",
-	"The darkness awaits...",
-	"The room falls silent. The truth is next.",
-	"Every excuse casts a shadow...",
-	"Let the guessing begin..."
-];
-const TIME_UP_NOTICES = [
-	"Time's up. The writers have produced pure terror.",
-	"The clock has spoken. The room holds its breath...",
-	"Only suspense remains.",
-	"The ink has dried. The mystery remains...",
-	"Silence... the most suspicious answer of all."
 ];
 
 // Expand this local-only library by adding keyword groups and quote arrays.
@@ -186,6 +183,7 @@ const $ = (selector) => document.querySelector(selector);
 const homeView = $("#home-view");
 const inviteView = $("#invite-view");
 const modeView = $("#mode-view");
+const hostModeView = $("#host-mode-view");
 const joinView = $("#join-view");
 const lobbyView = $("#lobby-view");
 const gameView = $("#game-view");
@@ -221,10 +219,20 @@ let inputPhaseKey = "";
 let timerInterval = null;
 let timerProgressKey = "";
 let lastTimerSeconds = null;
-let podiumRevealTimeout = null;
 let toastTimeout = null;
 let leavingRoom = false;
 let peerStage = "idle";
+let currentCardId = null;
+let cardReadyAt = 0;
+let cardReadyTimeout = null;
+let cardStepTimeout = null;
+let botStorytellerTimeout = null;
+let leaderboardKey = "";
+let leaderboardTimeouts = [];
+let podiumTimeouts = [];
+let pileRoundKey = "";
+let lastShownNotice = "";
+let lastReactionAt = new Map();
 
 function initializeAmbientDots() {
 	const canvas = $("#ambient-dots");
@@ -235,7 +243,6 @@ function initializeAmbientDots() {
 		return;
 	}
 
-	const motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
 	let width = 0;
 	let height = 0;
 	let spacing = 24;
@@ -295,7 +302,7 @@ function initializeAmbientDots() {
 			drawDots();
 			lastFrame = timestamp;
 		}
-		if (!motionPreference.matches) frameId = window.requestAnimationFrame(animate);
+		if (!prefersReducedMotion()) frameId = window.requestAnimationFrame(animate);
 	}
 
 	function startAnimation() {
@@ -304,14 +311,13 @@ function initializeAmbientDots() {
 		lastFrame = 0;
 		if (!document.hidden) {
 			drawDots();
-			if (!motionPreference.matches) frameId = window.requestAnimationFrame(animate);
+			if (!prefersReducedMotion()) frameId = window.requestAnimationFrame(animate);
 		}
 	}
 
 	window.addEventListener("resize", resizeCanvas, { passive: true });
 	document.addEventListener("visibilitychange", startAnimation);
-	if (motionPreference.addEventListener) motionPreference.addEventListener("change", startAnimation);
-	else motionPreference.addListener(startAnimation);
+	window.addEventListener("motionchange", startAnimation);
 	resizeCanvas();
 	startAnimation();
 }
@@ -319,19 +325,25 @@ function initializeAmbientDots() {
 function createGameState() {
 	return {
 		phase: "lobby",
+		mode: "storyteller",
 		round: 1,
 		totalRounds: 3,
 		promptSeconds: DEFAULT_PROMPT_SECONDS,
 		writingSeconds: DEFAULT_WRITING_SECONDS,
-		victimId: null,
+		storytellerId: null,
+		storytellerQueue: [],
+		scenarioDeck: [],
 		prompt: "",
 		players: {},
 		submissions: [],
 		drafts: {},
-		votes: {},
-		validations: {},
-		voteMode: false,
-		winnerSubmissionId: null,
+		cardIndex: -1,
+		cardStage: "voting",
+		cardVotes: {},
+		decoyVotes: {},
+		cardResults: {},
+		roundStartScores: {},
+		skippedRound: false,
 		notice: "",
 		deadline: null,
 		secondsLeft: null
@@ -349,6 +361,7 @@ function showView(view) {
 	homeView.hidden = view !== "home";
 	inviteView.hidden = view !== "invite";
 	modeView.hidden = view !== "mode";
+	hostModeView.hidden = view !== "host-mode";
 	joinView.hidden = view !== "join";
 	lobbyView.hidden = view !== "lobby";
 	gameView.hidden = view !== "game";
@@ -360,6 +373,8 @@ function showView(view) {
 	mainView.classList.toggle("is-room-screen", view === "lobby" || view === "game");
 	const focusTarget = view === "mode"
 		? $("#mode-view h1")
+		: view === "host-mode"
+			? $("#host-mode-view h1")
 		: view === "invite"
 			? inviteNicknameInput
 			: view === "join"
@@ -579,8 +594,8 @@ function retrySignaling() {
 	}
 }
 
-function setupHost() {
-	roomReturnView = "mode";
+function setupHost(mode = "storyteller") {
+	roomReturnView = "host-mode";
 	if (typeof window.Peer !== "function") {
 		setConnectionStatus("PeerJS could not load", "error");
 		showToast("PeerJS did not load. Check your internet connection and reload.", "error");
@@ -600,6 +615,7 @@ function setupHost() {
 	}
 	hostPeerId = `excusegpt-${roomCode}`;
 	game = createGameState();
+	game.mode = GAME_MODES.includes(mode) ? mode : "storyteller";
 	setConnectionStatus("Opening room…");
 
 	try {
@@ -793,13 +809,14 @@ function handleGuestPacket(packet) {
 		if (!applySnapshot(packet.state)) return;
 		setConnectionStatus(`Connected · ${roomCode}`, "online");
 		if (reconnectButton) reconnectButton.hidden = true;
-		if (backButton) backButton.hidden = false;
-		showView(packet.state.phase === "lobby" ? "lobby" : "game");
 		return;
 	}
 	if (packet.type === "tick" && Number.isFinite(packet.secondsLeft)) {
 		game.secondsLeft = packet.secondsLeft;
 		renderTimer(packet.secondsLeft);
+	}
+	if (packet.type === "reaction" && REACTION_EMOJIS.includes(packet.emoji)) {
+		showReaction(packet.emoji);
 	}
 	if (packet.type === "host-closed") {
 		handleHostConnectionClosed();
@@ -813,8 +830,20 @@ function handleHostConnectionClosed() {
 	window.setTimeout(() => leaveRoom(false), 900);
 }
 
+function currentCard() {
+	return game.phase === "table" ? game.submissions[game.cardIndex] || null : null;
+}
+
+function expectedCardVoters(card) {
+	if (!card) return [];
+	return activePlayerIds().filter((id) => id !== card.authorId);
+}
+
+function writerIds() {
+	return activeRoomPlayers().map((player) => player.id).filter((id) => id !== game.storytellerId);
+}
+
 function makeSnapshot(recipientId) {
-	const showAuthors = game.phase === "roundEnd" || game.phase === "final";
 	const players = {};
 	for (const [id, player] of Object.entries(game.players)) {
 		players[id] = {
@@ -822,35 +851,42 @@ function makeSnapshot(recipientId) {
 			name: player.name,
 			avatar: player.avatar,
 			score: player.score,
+			roundStartScore: Number.isInteger(game.roundStartScores[id]) ? game.roundStartScores[id] : player.score,
 			connected: player.connected,
 			host: player.host,
 			isBot: Boolean(player.isBot),
 			order: player.order
 		};
 	}
+	const card = currentCard();
+	const revealed = game.phase === "table" ? game.submissions.slice(0, game.cardIndex + 1) : [];
+	const voters = expectedCardVoters(card);
 	return {
 		phase: game.phase,
+		mode: game.mode,
 		round: game.round,
 		totalRounds: game.totalRounds,
 		promptSeconds: game.promptSeconds,
 		writingSeconds: game.writingSeconds,
-		victimId: game.victimId,
+		storytellerId: game.storytellerId,
 		prompt: game.prompt,
 		players,
-		submissions: game.submissions.map((submission) => ({
+		cards: revealed.map((submission) => ({
 			id: submission.id,
 			text: submission.text,
-			confidence: submission.confidence,
-			authorName: showAuthors ? game.players[submission.authorId]?.name || "Disconnected player" : null,
-			validationCount: (game.validations[submission.id] || []).length,
-			validatedByMe: (game.validations[submission.id] || []).includes(recipientId)
+			result: game.cardResults[submission.id] || null
 		})),
-		votesReceived: Object.keys(game.votes).length,
-		votesExpected: expectedVoters().length,
-		myVote: game.votes[recipientId] || null,
-		mySubmissionId: game.submissions.find((submission) => submission.authorId === recipientId)?.id || null,
-		voteMode: game.voteMode,
-		winnerSubmissionId: game.winnerSubmissionId,
+		totalCards: game.phase === "table" ? game.submissions.length : 0,
+		cardStage: game.cardStage,
+		lockedCount: game.phase === "writing" ? game.submissions.length : 0,
+		writersExpected: game.phase === "writing" ? writerIds().length : 0,
+		iSubmitted: game.phase === "writing" && game.submissions.some((submission) => submission.authorId === recipientId),
+		myCardVote: card
+			? game.cardVotes[card.id]?.[recipientId] || game.decoyVotes[card.id]?.[recipientId] || null
+			: null,
+		votesIn: card ? voters.filter((id) => game.cardVotes[card.id]?.[id]).length : 0,
+		votesExpected: voters.length,
+		skippedRound: game.skippedRound,
 		notice: game.notice,
 		secondsLeft: game.secondsLeft
 	};
@@ -881,21 +917,20 @@ function boundedString(value, maxLength, fieldName, allowEmpty = true) {
 	return value;
 }
 
+function isIntegerBetween(value, min, max) {
+	return Number.isInteger(value) && value >= min && value <= max;
+}
+
 function normalizeSnapshot(snapshot) {
-	const phases = ["lobby", "prompt", "writing", "reveal", "roundEnd", "final"];
+	const phases = ["lobby", "prompt", "writing", "table", "roundEnd", "final"];
 	if (!isRecord(snapshot) || !phases.includes(snapshot.phase)) throw new Error("Invalid phase.");
-	if (!Number.isInteger(snapshot.totalRounds) || snapshot.totalRounds < 1 || snapshot.totalRounds > MAX_ROUNDS) {
-		throw new Error("Invalid round limit.");
-	}
-	if (!Number.isInteger(snapshot.promptSeconds) || snapshot.promptSeconds < MIN_PHASE_SECONDS ||
-		snapshot.promptSeconds > MAX_PHASE_SECONDS ||
-		!Number.isInteger(snapshot.writingSeconds) || snapshot.writingSeconds < MIN_PHASE_SECONDS ||
-		snapshot.writingSeconds > MAX_PHASE_SECONDS) {
+	if (!GAME_MODES.includes(snapshot.mode)) throw new Error("Invalid game mode.");
+	if (!isIntegerBetween(snapshot.totalRounds, 1, MAX_ROUNDS)) throw new Error("Invalid round limit.");
+	if (!isIntegerBetween(snapshot.promptSeconds, MIN_PHASE_SECONDS, MAX_PHASE_SECONDS) ||
+		!isIntegerBetween(snapshot.writingSeconds, MIN_PHASE_SECONDS, MAX_PHASE_SECONDS)) {
 		throw new Error("Invalid phase timer settings.");
 	}
-	if (!Number.isInteger(snapshot.round) || snapshot.round < 1 || snapshot.round > snapshot.totalRounds) {
-		throw new Error("Invalid round number.");
-	}
+	if (!isIntegerBetween(snapshot.round, 1, snapshot.totalRounds)) throw new Error("Invalid round number.");
 	if (!isRecord(snapshot.players) || Object.keys(snapshot.players).length > 32) throw new Error("Invalid player list.");
 
 	const players = Object.create(null);
@@ -903,8 +938,9 @@ function normalizeSnapshot(snapshot) {
 		if (!id || id.length > 128 || !isRecord(player) || player.id !== id ||
 			typeof player.connected !== "boolean" || typeof player.host !== "boolean" ||
 			typeof player.isBot !== "boolean" ||
-			!Number.isInteger(player.score) || player.score < 0 || player.score > MAX_SCORE ||
-			!Number.isInteger(player.order) || player.order < 0 || player.order >= MAX_PLAYERS) {
+			!isIntegerBetween(player.score, MIN_SCORE, MAX_SCORE) ||
+			!isIntegerBetween(player.roundStartScore, MIN_SCORE, MAX_SCORE) ||
+			!isIntegerBetween(player.order, 0, MAX_PLAYERS - 1)) {
 			throw new Error("Invalid player data.");
 		}
 		players[id] = {
@@ -912,6 +948,7 @@ function normalizeSnapshot(snapshot) {
 			name: boundedString(player.name, 18, "player name"),
 			avatar: boundedString(player.avatar, 8, "player avatar", false),
 			score: player.score,
+			roundStartScore: player.roundStartScore,
 			connected: player.connected,
 			host: player.host,
 			isBot: player.isBot,
@@ -919,77 +956,66 @@ function normalizeSnapshot(snapshot) {
 		};
 	}
 
-	if (snapshot.victimId !== null && (typeof snapshot.victimId !== "string" ||
-		!Object.prototype.hasOwnProperty.call(players, snapshot.victimId))) {
-		throw new Error("Invalid victim.");
+	if (snapshot.storytellerId !== null && (typeof snapshot.storytellerId !== "string" ||
+		!Object.prototype.hasOwnProperty.call(players, snapshot.storytellerId))) {
+		throw new Error("Invalid storyteller.");
 	}
-	if (snapshot.victimId !== null && players[snapshot.victimId].isBot) {
-		throw new Error("A bot cannot be the victim.");
+	if (!Array.isArray(snapshot.cards) || snapshot.cards.length > MAX_PLAYERS ||
+		!isIntegerBetween(snapshot.totalCards, 0, MAX_PLAYERS) || snapshot.cards.length > snapshot.totalCards) {
+		throw new Error("Invalid cards.");
 	}
-	if (!Array.isArray(snapshot.submissions) || snapshot.submissions.length > MAX_PLAYERS - 1) {
-		throw new Error("Invalid submissions.");
-	}
-	const submissionIds = new Set();
-	const submissions = snapshot.submissions.map((submission) => {
-		if (!isRecord(submission) || typeof submission.id !== "string" || !submission.id ||
-			submission.id.length > 128 || submissionIds.has(submission.id) ||
-			typeof submission.confidence !== "string" || !/^(9[6-9]\.\d|100\.0)$/.test(submission.confidence)) {
-			throw new Error("Invalid submission metadata.");
+	const cardIds = new Set();
+	const cards = snapshot.cards.map((card) => {
+		if (!isRecord(card) || typeof card.id !== "string" || !card.id || card.id.length > 128 || cardIds.has(card.id)) {
+			throw new Error("Invalid card.");
 		}
-		const validationCount = submission.validationCount === undefined ? 0 : submission.validationCount;
-		const validatedByMe = submission.validatedByMe === undefined ? false : submission.validatedByMe;
-		if (!Number.isInteger(validationCount) || validationCount < 0 ||
-			validationCount > VALIDATIONS_PER_EXCUSE || typeof validatedByMe !== "boolean") {
-			throw new Error("Invalid submission validations.");
+		cardIds.add(card.id);
+		let result = null;
+		if (card.result !== null) {
+			const value = card.result;
+			if (!isRecord(value) || !Object.prototype.hasOwnProperty.call(STAMP_LABELS, value.stamp) ||
+				!VOTE_TYPES.every((type) => isIntegerBetween(value[type], 0, MAX_PLAYERS))) {
+				throw new Error("Invalid card result.");
+			}
+			result = { up: value.up, meh: value.meh, down: value.down, stamp: value.stamp };
 		}
-		submissionIds.add(submission.id);
-		return {
-			id: submission.id,
-			text: boundedString(submission.text, 400, "excuse"),
-			confidence: submission.confidence,
-			validationCount,
-			validatedByMe,
-			authorName: submission.authorName === null
-				? null
-				: boundedString(submission.authorName, 18, "submission author")
-		};
+		return { id: card.id, text: boundedString(card.text, EXCUSE_MAX_LENGTH, "excuse"), result };
 	});
 
-	const optionalId = (value, fieldName) => {
-		if (value === null) return null;
-		if (typeof value !== "string" || !submissionIds.has(value)) throw new Error(`Invalid ${fieldName}.`);
-		return value;
-	};
-	if (typeof snapshot.voteMode !== "boolean" || typeof snapshot.notice !== "string" ||
-		typeof snapshot.votesReceived !== "number" || !Number.isInteger(snapshot.votesReceived) ||
-		snapshot.votesReceived < 0 || snapshot.votesReceived > MAX_PLAYERS ||
-		typeof snapshot.votesExpected !== "number" || !Number.isInteger(snapshot.votesExpected) ||
-		snapshot.votesExpected < 0 || snapshot.votesExpected > MAX_PLAYERS) {
+	if (!["voting", "stamped"].includes(snapshot.cardStage) ||
+		!isIntegerBetween(snapshot.lockedCount, 0, MAX_PLAYERS) ||
+		!isIntegerBetween(snapshot.writersExpected, 0, MAX_PLAYERS) ||
+		!isIntegerBetween(snapshot.votesIn, 0, MAX_PLAYERS) ||
+		!isIntegerBetween(snapshot.votesExpected, 0, MAX_PLAYERS) ||
+		typeof snapshot.iSubmitted !== "boolean" || typeof snapshot.skippedRound !== "boolean" ||
+		(snapshot.myCardVote !== null && !VOTE_TYPES.includes(snapshot.myCardVote))) {
 		throw new Error("Invalid game status.");
 	}
-	if (snapshot.secondsLeft !== null && (!Number.isInteger(snapshot.secondsLeft) ||
-		snapshot.secondsLeft < 0 || snapshot.secondsLeft > Math.max(MAX_PHASE_SECONDS, VOTING_SECONDS))) {
+	if (snapshot.secondsLeft !== null && !isIntegerBetween(snapshot.secondsLeft, 0, MAX_PHASE_SECONDS)) {
 		throw new Error("Invalid timer.");
 	}
 
 	return {
 		...createGameState(),
 		phase: snapshot.phase,
+		mode: snapshot.mode,
 		round: snapshot.round,
 		totalRounds: snapshot.totalRounds,
 		promptSeconds: snapshot.promptSeconds,
 		writingSeconds: snapshot.writingSeconds,
-		victimId: snapshot.victimId,
-		prompt: boundedString(snapshot.prompt, 220, "situation"),
+		storytellerId: snapshot.storytellerId,
+		prompt: boundedString(snapshot.prompt, SITUATION_MAX_LENGTH, "situation"),
 		players,
-		submissions,
-		votes: {},
-		votesReceived: snapshot.votesReceived,
+		cards,
+		totalCards: snapshot.totalCards,
+		cardStage: snapshot.cardStage,
+		lockedCount: snapshot.lockedCount,
+		writersExpected: snapshot.writersExpected,
+		iSubmitted: snapshot.iSubmitted,
+		myCardVote: snapshot.myCardVote,
+		votesIn: snapshot.votesIn,
 		votesExpected: snapshot.votesExpected,
-		myVote: optionalId(snapshot.myVote, "vote"),
-		mySubmissionId: optionalId(snapshot.mySubmissionId, "player submission"),
-		voteMode: snapshot.voteMode,
-		winnerSubmissionId: optionalId(snapshot.winnerSubmissionId, "winning submission"),
+		skippedRound: snapshot.skippedRound,
 		notice: boundedString(snapshot.notice, 180, "status message"),
 		secondsLeft: snapshot.secondsLeft,
 		deadline: null
@@ -1057,8 +1083,8 @@ function renderTimer(seconds) {
 		? game.promptSeconds
 		: game.phase === "writing"
 			? game.writingSeconds
-			: game.phase === "reveal" && game.voteMode
-				? VOTING_SECONDS
+			: game.phase === "table"
+				? CARD_VOTE_SECONDS
 				: remaining;
 	const progress = duration > 0 ? Math.max(0, Math.min(1, remaining / duration)) : 0;
 	const progressKey = `${game.phase}:${duration}`;
@@ -1085,6 +1111,14 @@ function renderLobby() {
 	$("#room-settings-button").hidden = !isHost;
 	if (!isHost) setExpandablePanel("room-settings-panel", "room-settings-button", false);
 	$("#room-code").textContent = roomCode || "----";
+	const storytellerMode = game.mode === "storyteller";
+	for (const [buttonId, active] of [["mode-storyteller-setting", storytellerMode], ["mode-random-setting", !storytellerMode]]) {
+		const button = $(`#${buttonId}`);
+		button.setAttribute("aria-pressed", String(active));
+		button.disabled = !isHost;
+	}
+	$("#rounds-setting-row").hidden = storytellerMode;
+	$("#situation-time-setting-row").hidden = !storytellerMode;
 	$("#round-count-display").textContent = game.totalRounds;
 	$("#decrease-rounds-button").disabled = !isHost || game.totalRounds <= 1;
 	$("#increase-rounds-button").disabled = !isHost || game.totalRounds >= MAX_ROUNDS;
@@ -1153,271 +1187,439 @@ function renderLobby() {
 		: "The host manages bots. Humans and bots share 10 room places.";
 	const canStart = isHost && currentHumanCount() >= 2 && game.phase === "lobby";
 	$("#start-game-button").disabled = !canStart;
+	const modeLabel = storytellerMode
+		? "Storyteller mode · one round per player"
+		: `Random situations · ${game.totalRounds} ${game.totalRounds === 1 ? "round" : "rounds"}`;
 	$("#lobby-hint").textContent = currentHumanCount() < 2
-		? "Waiting for one more human player…"
-		: `${currentHumanCount()} human player${currentHumanCount() === 1 ? "" : "s"} and ${bots.length} bot${bots.length === 1 ? "" : "s"} · ${players.length} of ${MAX_PLAYERS} places used.`;
+		? `${modeLabel}. Waiting for one more human player…`
+		: `${modeLabel} · ${players.length} of ${MAX_PLAYERS} places used.`;
+}
+
+function showNoticeToast(notice) {
+	if (!notice || notice === lastShownNotice) return;
+	lastShownNotice = notice;
+	showToast(notice);
+}
+
+function viewState() {
+	return isHost ? makeSnapshot(myPeerId) : game;
+}
+
+function prefersReducedMotion() {
+	return document.documentElement.dataset.motion === "reduced";
 }
 
 function renderGame() {
 	if (!isHost && !myPeerId) return;
 	if (game.phase === "lobby") {
-		resetFinalPodiumReveal();
+		resetFinalPodium();
+		resetTable();
 		inputPhaseKey = "";
-		$("#situation-input").value = "";
-		$("#excuse-input").value = "";
+		leaderboardKey = "";
+		setCardInput($("#situation-input"), "");
+		setCardInput($("#excuse-input"), "");
 		showView("lobby");
 		renderLobby();
+		renderReactionDock(null);
+		showNoticeToast(game.notice);
 		return;
 	}
+	const state = viewState();
 	showView("game");
-	const nextInputPhaseKey = `${game.round}:${game.phase}:${game.victimId || ""}`;
-	if (nextInputPhaseKey !== inputPhaseKey) {
+	const nextInputPhaseKey = `${state.round}:${state.phase}:${state.storytellerId || ""}`;
+	const phaseChanged = nextInputPhaseKey !== inputPhaseKey;
+	if (phaseChanged) {
 		inputPhaseKey = nextInputPhaseKey;
-		if (game.phase === "prompt") $("#situation-input").value = "";
-		if (game.phase === "writing") $("#excuse-input").value = "";
+		if (state.phase === "prompt") setCardInput($("#situation-input"), "");
+		if (state.phase === "writing") setCardInput($("#excuse-input"), "");
 	}
-	const isFinal = game.phase === "final";
+	const isFinal = state.phase === "final";
 	gameView.classList.toggle("victory-reveal", isFinal);
-	const finalRoundResults = game.phase === "roundEnd" && game.round >= game.totalRounds;
-	backNavigation.hidden = isFinal || finalRoundResults;
-	backButton.hidden = isFinal || finalRoundResults;
-	$("#round-timer-bar").hidden = isFinal;
-	$("#game-notice").hidden = isFinal;
-	$("#round-label").textContent = `${game.round}/${game.totalRounds}`;
-	$("#game-notice").textContent = game.notice || "";
-	renderTimer(game.secondsLeft);
+	gameView.dataset.phase = state.phase;
+	backNavigation.hidden = isFinal;
+	backButton.hidden = isFinal;
+	$("#round-timer-bar").hidden = state.phase === "roundEnd" || isFinal;
+	$("#round-label").textContent = `Round ${state.round}/${state.totalRounds}`;
+	renderTimer(state.secondsLeft);
+	showNoticeToast(state.notice);
 
 	const stages = {
-		"prompt-stage": game.phase === "prompt",
-		"writing-stage": game.phase === "writing",
-		"reveal-stage": game.phase === "reveal",
-		"results-stage": game.phase === "roundEnd",
+		"prompt-stage": state.phase === "prompt",
+		"writing-stage": state.phase === "writing",
+		"table-stage": state.phase === "table",
+		"leaderboard-stage": state.phase === "roundEnd",
 		"podium-stage": isFinal
 	};
 	for (const [id, visible] of Object.entries(stages)) {
 		$(`#${id}`).hidden = !visible;
 	}
+	if (!isFinal) resetFinalPodium();
+	if (state.phase !== "table") resetTable();
 
-	if (!isFinal) {
-		resetFinalPodiumReveal();
-	}
-	if (game.phase === "prompt") renderPromptStage();
-	if (game.phase === "writing") renderWritingStage();
-	if (game.phase === "reveal") renderRevealStage();
-	if (game.phase === "roundEnd") renderResultsStage();
-	if (isFinal) renderFinalPodium();
+	if (state.phase === "prompt") renderPromptStage(state, phaseChanged);
+	if (state.phase === "writing") renderWritingStage(state, phaseChanged);
+	if (state.phase === "table") renderTableStage(state);
+	if (state.phase === "roundEnd") renderLeaderboardStage(state);
+	if (isFinal) renderFinalPodium(state);
+	renderReactionDock(state);
 }
 
-function renderPromptStage() {
-	const isVictim = myPeerId === game.victimId;
-	$("#victim-prompt-controls").hidden = !isVictim;
-	$("#prompt-waiting").hidden = isVictim;
-	if (!isVictim) {
-		const victim = game.players[game.victimId];
-		$("#prompt-waiting").textContent = `Waiting for ${victim?.name || "the player"} to choose a situation...`;
+/* ---------- Cards you write on ---------- */
+
+function setCardInput(textarea, value) {
+	textarea.value = value;
+	updateCardCount(textarea);
+	fitCardText(textarea);
+}
+
+function updateCardCount(textarea) {
+	const counter = textarea.parentElement.querySelector(".card-count");
+	if (!counter) return;
+	const remaining = textarea.maxLength - textarea.value.length;
+	counter.textContent = remaining <= 30 ? String(remaining) : "";
+}
+
+function fitCardText(element) {
+	if (!element || !element.getClientRects().length) return;
+	const card = element.closest(".play-card");
+	const maxSize = Math.max(15, Math.min(30, Math.round((card?.clientWidth || 260) / 10.5)));
+	const minSize = 12;
+	let size = maxSize;
+	element.style.fontSize = `${size}px`;
+	while (size > minSize && element.scrollHeight > element.clientHeight + 1) {
+		size -= 1;
+		element.style.fontSize = `${size}px`;
 	}
 }
 
-function renderWritingStage() {
-	$("#writing-prompt").textContent = game.prompt;
-	const isWriter = myPeerId !== game.victimId;
-	$("#writing-heading").textContent = isWriter ? "What's your excuse?" : "Your friends are writing excuses...";
+function refitVisibleCards() {
+	document.querySelectorAll(".card-text").forEach((element) => fitCardText(element));
+}
+
+function focusCardInput(textarea) {
+	window.requestAnimationFrame(() => {
+		fitCardText(textarea);
+		if (!textarea.disabled && textarea.getClientRects().length) textarea.focus({ preventScroll: true });
+	});
+}
+
+function renderPromptStage(state, phaseChanged) {
+	const isStoryteller = myPeerId === state.storytellerId;
+	$("#prompt-form").hidden = !isStoryteller;
+	$("#prompt-waiting").hidden = isStoryteller;
+	if (isStoryteller) {
+		if (phaseChanged) focusCardInput($("#situation-input"));
+		else window.requestAnimationFrame(() => fitCardText($("#situation-input")));
+		return;
+	}
+	const storyteller = state.players[state.storytellerId];
+	$("#prompt-waiting-text").textContent = storyteller
+		? `${storyteller.avatar} ${storyteller.name} is writing the situation…`
+		: "Waiting for the situation…";
+}
+
+function renderWritingStage(state, phaseChanged) {
+	$("#writing-prompt").textContent = state.prompt;
+	const isWriter = myPeerId !== state.storytellerId;
 	$("#writer-controls").hidden = !isWriter;
-	$("#writing-waiting").hidden = isWriter;
+	$("#storyteller-watch").hidden = isWriter;
+	const remaining = Math.max(0, state.writersExpected - state.lockedCount);
 	if (isWriter) {
-		const alreadySubmitted = Boolean(mySubmissionId());
-		$("#excuse-input").disabled = alreadySubmitted;
-		$("#submit-excuse-button").disabled = alreadySubmitted;
-		$("#writing-waiting").hidden = true;
-	} else {
-		const count = game.submissions.length;
-		$("#writing-waiting").textContent = `${count} excuse${count === 1 ? "" : "s"} ready so far.`;
+		const locked = state.iSubmitted;
+		$("#excuse-flip").classList.toggle("is-locked", locked);
+		$("#excuse-input").disabled = locked;
+		$("#submit-excuse-button").hidden = locked;
+		$("#writing-locked").hidden = !locked;
+		$("#writing-locked").textContent = remaining
+			? `Locked in. Waiting for ${remaining} more…`
+			: "Locked in!";
+		if (!locked && phaseChanged) focusCardInput($("#excuse-input"));
+		else if (!locked) window.requestAnimationFrame(() => fitCardText($("#excuse-input")));
+		return;
+	}
+	renderLockedStack(state.lockedCount);
+	$("#writing-waiting").textContent = `${state.lockedCount} of ${state.writersExpected} excuses locked in`;
+}
+
+function renderLockedStack(count) {
+	const stack = $("#locked-stack");
+	while (stack.children.length > count) stack.lastElementChild.remove();
+	while (stack.children.length < count) {
+		const index = stack.children.length;
+		const back = document.createElement("div");
+		back.className = "play-card card-back locked-card";
+		back.style.setProperty("--stack-index", String(index));
+		back.style.setProperty("--card-rotate", `${((index * 37) % 13) - 6}deg`);
+		const mark = document.createElement("span");
+		mark.className = "card-back-mark";
+		mark.textContent = "!";
+		back.append(mark);
+		stack.append(back);
 	}
 }
 
-function renderRevealStage() {
-	const isVictim = myPeerId === game.victimId;
-	const canVote = game.voteMode && !isVictim;
-	const decisionInstructions = game.voteMode
-		? canVote ? "Pick the excuse you'd trust in a completely imaginary court. You cannot vote for your own." : "The writers are voting anonymously. The victim is off the hook for this decision."
-		: isVictim ? "Choose the best excuse. The writers' identities are hidden until after your pick." : "The victim is reading the anonymous excuses and will choose the winner.";
-	$("#reveal-instructions").textContent = `${decisionInstructions} Validate other players' excuses for +${VALIDATION_POINTS} points each; each excuse can receive ${VALIDATIONS_PER_EXCUSE} validations from different players.`;
-	renderExcuseCards($("#reveal-cards"), {
-		submissions: game.submissions,
-		interactive: canVote || (!game.voteMode && isVictim),
-		showValidations: true,
-		allowValidation: true,
-		showAuthors: false,
-		winnerId: null,
-		onPick: (id) => sendAction(game.voteMode ? "vote" : "select-winner", { submissionId: id }),
-		onValidate: (id) => sendAction("validate", { submissionId: id })
+/* ---------- The table ---------- */
+
+function resetTable() {
+	currentCardId = null;
+	pileRoundKey = "";
+	window.clearTimeout(cardReadyTimeout);
+	cardReadyTimeout = null;
+	$("#card-pile").replaceChildren();
+}
+
+function hashString(value) {
+	let hash = 2166136261;
+	for (let index = 0; index < value.length; index += 1) {
+		hash ^= value.charCodeAt(index);
+		hash = Math.imul(hash, 16777619);
+	}
+	return hash >>> 0;
+}
+
+function cardPlacement(id, index) {
+	const hash = hashString(id);
+	const spread = index === 0 ? 0.35 : 1;
+	return {
+		rotate: ((hash % 1500) / 100 - 7.5) * spread,
+		x: (((hash >>> 11) % 25) - 12) * spread,
+		y: (((hash >>> 19) % 17) - 8) * spread
+	};
+}
+
+function createPileCard(card, index) {
+	const element = document.createElement("article");
+	element.className = "play-card excuse-card pile-card";
+	element.dataset.cardId = card.id;
+	const placement = cardPlacement(card.id, index);
+	element.style.setProperty("--card-rotate", `${placement.rotate}deg`);
+	element.style.setProperty("--card-x", `${placement.x}px`);
+	element.style.setProperty("--card-y", `${placement.y}px`);
+	element.style.zIndex = String(index + 1);
+	for (const position of ["tl", "br"]) {
+		const corner = document.createElement("span");
+		corner.className = `card-corner card-corner--${position}`;
+		corner.setAttribute("aria-hidden", "true");
+		corner.textContent = "!";
+		element.append(corner);
+	}
+	const label = document.createElement("span");
+	label.className = "play-card-label";
+	label.textContent = "Excuse";
+	const text = document.createElement("p");
+	text.className = "card-text";
+	text.textContent = card.text;
+	element.append(label, text);
+	return element;
+}
+
+function slamCard(element) {
+	element.classList.add("is-slamming");
+	element.addEventListener("animationend", () => element.classList.remove("is-slamming"), { once: true });
+	const table = $("#table");
+	table.classList.remove("is-shaking");
+	void table.offsetWidth;
+	table.classList.add("is-shaking");
+	try {
+		if (navigator.vibrate && !prefersReducedMotion()) navigator.vibrate(30);
+	} catch (error) {
+		console.warn("Vibration is unavailable:", error);
+	}
+}
+
+function applyCardResult(element, result) {
+	if (!result || element.querySelector(".card-stamp")) return;
+	element.classList.add(`is-${result.stamp}`);
+	const stamp = document.createElement("span");
+	stamp.className = `card-stamp card-stamp--${result.stamp}`;
+	stamp.textContent = STAMP_LABELS[result.stamp];
+	element.append(stamp);
+}
+
+function renderTableStage(state) {
+	$("#table-prompt").textContent = state.prompt;
+	const pile = $("#card-pile");
+	const roundKey = String(state.round);
+	if (pileRoundKey !== roundKey) {
+		pile.replaceChildren();
+		pileRoundKey = roundKey;
+		currentCardId = null;
+	}
+	state.cards.forEach((card, index) => {
+		let element = pile.querySelector(`[data-card-id="${CSS.escape(card.id)}"]`);
+		if (!element) {
+			element = createPileCard(card, index);
+			pile.append(element);
+			fitCardText(element.querySelector(".card-text"));
+			if (index === state.cards.length - 1) slamCard(element);
+		}
+		applyCardResult(element, card.result);
 	});
-	const currentVote = myVoteId();
-	const ownVote = game.submissions.find((submission) => submission.id === currentVote);
-	if (ownVote) {
-		$("#vote-progress").textContent = `Your vote is locked in: “${ownVote.text}”`;
-	} else if (game.voteMode) {
-		const votesReceived = isHost ? Object.keys(game.votes).length : game.votesReceived;
-		const votesExpected = isHost ? expectedVoters().length : game.votesExpected;
-		$("#vote-progress").textContent = `${votesReceived} of ${votesExpected} votes received.`;
-	} else {
-		$("#vote-progress").textContent = "";
+	const top = state.cards[state.cards.length - 1] || null;
+	if (top && top.id !== currentCardId) {
+		currentCardId = top.id;
+		cardReadyAt = Date.now() + (prefersReducedMotion() ? 600 : CARD_READ_DELAY_MS);
+		window.clearTimeout(cardReadyTimeout);
+		cardReadyTimeout = window.setTimeout(() => {
+			if (currentView === "game" && game.phase === "table") renderVoteBar(viewState());
+		}, cardReadyAt - Date.now() + 20);
 	}
+	$("#table-count").textContent = state.totalCards ? `${state.cards.length} / ${state.totalCards}` : "";
+	renderVoteBar(state);
 }
 
-function renderExcuseCards(container, options) {
-	container.replaceChildren();
-	for (const submission of options.submissions) {
-		const card = document.createElement("article");
-		card.className = "excuse-card";
-		const confidence = document.createElement("p");
-		confidence.className = "confidence";
-		confidence.textContent = `${submission.confidence}% · GASLIGHT ACCURACY`;
-		const text = document.createElement("p");
-		text.className = "excuse-copy";
-		text.textContent = submission.text;
-		card.append(confidence, text);
-		if (options.showValidations) {
-			const validationCount = isHost
-				? (game.validations[submission.id] || []).length
-				: submission.validationCount || 0;
-			const validatedByMe = isHost
-				? (game.validations[submission.id] || []).includes(myPeerId)
-				: Boolean(submission.validatedByMe);
-			const isOwnSubmission = mySubmissionId() === submission.id;
-			const validationProgress = document.createElement("p");
-			validationProgress.className = "validation-progress";
-			validationProgress.textContent = `${validationCount}/${VALIDATIONS_PER_EXCUSE} validations · +${validationCount * VALIDATION_POINTS} pts`;
-			card.append(validationProgress);
-			if (options.allowValidation) {
-				const button = document.createElement("button");
-				button.type = "button";
-				button.className = "button validation-button";
-				button.disabled = isOwnSubmission || validatedByMe || validationCount >= VALIDATIONS_PER_EXCUSE;
-				button.textContent = isOwnSubmission
-					? "Your excuse"
-					: validatedByMe
-						? "Already validated"
-						: validationCount >= VALIDATIONS_PER_EXCUSE
-							? "Fully validated"
-							: `Validate · +${VALIDATION_POINTS}`;
-				button.addEventListener("click", () => options.onValidate(submission.id));
-				card.append(button);
-			}
-		}
-		if (options.showAuthors) {
-			const author = document.createElement("p");
-			author.className = "excuse-author";
-			const authorName = submission.authorName || game.players[submission.authorId]?.name || "a mysterious genius";
-			author.textContent = `Written by ${authorName}`;
-			card.append(author);
-		}
-		if (options.winnerId === submission.id) {
-			card.style.borderColor = "var(--mint)";
-			card.style.boxShadow = "0 0 0 1px rgb(118 240 194 / 25%)";
-		}
-		if (options.interactive) {
-			const button = document.createElement("button");
-			button.type = "button";
-			button.className = "button mint vote-button";
-			button.textContent = options.winnerId === submission.id ? "Winner" : "Select this excuse";
-			button.disabled = Boolean(myVoteId()) || mySubmissionId() === submission.id;
-			button.addEventListener("click", () => options.onPick(submission.id));
-			card.append(button);
-		}
-		container.append(card);
-	}
-	if (options.submissions.length === 0) {
-		const empty = document.createElement("p");
-		empty.className = "waiting-card";
-		empty.textContent = "Nobody submitted an excuse. The silence is suspicious.";
-		container.append(empty);
-	}
-}
-
-function myVoteId() {
-	return isHost ? game.votes[myPeerId] || null : game.myVote || null;
-}
-
-function mySubmissionId() {
-	return isHost
-		? game.submissions.find((submission) => submission.authorId === myPeerId)?.id || null
-		: game.mySubmissionId || null;
-}
-
-function renderResultsStage() {
-	const isFinalRound = game.round >= game.totalRounds;
-	$("#results-kicker").textContent = isFinalRound ? "Final round results" : `Round ${game.round} results`;
-	$("#results-title").textContent = isFinalRound ? "That's a wrap. Who takes the crown?" : "Who wrote what?!";
-	renderExcuseCards($("#result-cards"), {
-		submissions: game.submissions,
-		interactive: false,
-		showValidations: true,
-		showAuthors: true,
-		winnerId: game.winnerSubmissionId
+function renderVoteBar(state) {
+	const voting = state.phase === "table" && state.cardStage === "voting";
+	const ready = Date.now() >= cardReadyAt;
+	const myVote = state.myCardVote;
+	document.querySelectorAll(".vote-button").forEach((button) => {
+		const chosen = myVote === button.dataset.vote;
+		button.disabled = !voting || !ready || Boolean(myVote);
+		button.classList.toggle("is-chosen", chosen);
+		button.setAttribute("aria-pressed", String(chosen));
 	});
-	renderLeaderboard();
-	const winner = game.submissions.find((submission) => submission.id === game.winnerSubmissionId);
-	$("#copy-receipt-button").hidden = !winner;
-	if (isFinalRound) {
-		$("#advance-button").textContent = "Podium";
-		$("#advance-hint").textContent = isHost ? "See the final standings and celebrate the winners." : "Waiting for the host to reveal the podium.";
-	} else {
-		$("#advance-button").textContent = "Next round";
-		$("#advance-hint").textContent = isHost ? "The victim role rotates for the next round." : "Waiting for the host to continue.";
+	$(".vote-bar").classList.toggle("is-reading", voting && !ready);
+	$(".vote-bar").classList.toggle("has-vote", Boolean(myVote));
+	const top = state.cards[state.cards.length - 1];
+	let status = "";
+	if (!voting && top?.result) {
+		status = `👍 ${top.result.up}  ·  😐 ${top.result.meh}  ·  👎 ${top.result.down}`;
+	} else if (voting && myVote) {
+		status = `${state.votesIn} of ${state.votesExpected} voted`;
+	} else if (voting && myPeerId === state.storytellerId) {
+		status = "Your 👍 counts double";
 	}
-	$("#advance-button").disabled = !isHost;
+	$("#vote-status").textContent = status;
 }
 
-function renderLeaderboard() {
+function castVote(vote) {
+	if (!VOTE_TYPES.includes(vote) || Date.now() < cardReadyAt) return;
+	if (game.phase !== "table") return;
+	if (!isHost) {
+		if (game.myCardVote || game.cardStage !== "voting") return;
+		game.myCardVote = vote;
+		renderVoteBar(game);
+	}
+	sendAction("vote", { vote });
+}
+
+/* ---------- Leaderboard between rounds ---------- */
+
+function renderLeaderboardStage(state) {
+	const players = Object.values(state.players);
+	const ranked = [...players].sort((a, b) => b.score - a.score || a.order - b.order);
+	const previous = [...players].sort((a, b) => b.roundStartScore - a.roundStartScore || a.order - b.order);
+	const storyteller = state.players[state.storytellerId];
+	$("#leaderboard-kicker").textContent = state.skippedRound && storyteller
+		? `${storyteller.name} wrote nothing · −${EMPTY_SITUATION_PENALTY}`
+		: `After round ${state.round} of ${state.totalRounds}`;
+	$("#advance-button").hidden = !isHost;
+	$("#advance-hint").hidden = isHost;
+	$("#advance-hint").textContent = "Waiting for the host to start the next round…";
+
+	const key = `${state.round}:${ranked.map((player) => `${player.id}:${player.score}`).join("|")}`;
+	if (key === leaderboardKey) return;
+	leaderboardKey = key;
+	leaderboardTimeouts.forEach((timeout) => window.clearTimeout(timeout));
+	leaderboardTimeouts = [];
+
 	const list = $("#leaderboard");
 	list.replaceChildren();
-	const players = Object.values(game.players).sort((a, b) => b.score - a.score || a.order - b.order);
-	players.forEach((player, index) => {
-		list.append(createScoreRow(player, index + 1));
+	list.style.setProperty("--rows", String(Math.max(players.length, 1)));
+	const rows = new Map();
+	previous.forEach((player, index) => {
+		const row = document.createElement("li");
+		row.className = "leaderboard-row";
+		row.classList.toggle("is-me", player.id === myPeerId);
+		row.classList.toggle("is-away", !player.connected);
+		row.style.setProperty("--pos", String(index));
+		const rank = document.createElement("span");
+		rank.className = "leaderboard-rank";
+		rank.textContent = String(index + 1);
+		const avatar = document.createElement("span");
+		avatar.className = "leaderboard-avatar";
+		avatar.setAttribute("aria-hidden", "true");
+		avatar.textContent = player.avatar;
+		const name = document.createElement("span");
+		name.className = "leaderboard-name";
+		name.textContent = player.name;
+		const gain = document.createElement("span");
+		const delta = player.score - player.roundStartScore;
+		gain.className = `leaderboard-gain${delta < 0 ? " is-negative" : ""}`;
+		gain.textContent = delta === 0 ? "" : `${delta > 0 ? "+" : "−"}${Math.abs(delta)}`;
+		const score = document.createElement("span");
+		score.className = "leaderboard-score";
+		score.textContent = player.roundStartScore.toLocaleString();
+		row.append(rank, avatar, name);
+		if (player.id === myPeerId) {
+			const you = document.createElement("span");
+			you.className = "leaderboard-you";
+			you.textContent = "YOU";
+			row.append(you);
+		}
+		row.append(gain, score);
+		list.append(row);
+		rows.set(player.id, { row, rank, score, player });
 	});
+
+	const settle = () => {
+		ranked.forEach((player, index) => {
+			const entry = rows.get(player.id);
+			entry.row.style.setProperty("--pos", String(index));
+			entry.rank.textContent = String(index + 1);
+			entry.row.classList.add("is-settled");
+			entry.row.classList.toggle("is-gold", index === 0);
+			entry.row.classList.toggle("is-silver", index === 1);
+			entry.row.classList.toggle("is-bronze", index === 2);
+			countUp(entry.score, player.roundStartScore, player.score, 750);
+		});
+	};
+	if (prefersReducedMotion()) settle();
+	else leaderboardTimeouts.push(window.setTimeout(settle, 700));
 }
 
-function createScoreRow(player, rankNumber) {
-	const row = document.createElement("div");
-	row.className = "score-row";
-	const rank = document.createElement("span");
-	rank.className = "score-rank";
-	rank.textContent = `#${rankNumber}`;
-	const name = document.createElement("span");
-	name.className = "score-name";
-	name.textContent = `${player.avatar} ${player.name}${player.connected ? "" : " · disconnected"}`;
-	const score = document.createElement("span");
-	score.className = "score-points";
-	score.textContent = `${player.score.toLocaleString()} pts`;
-	row.append(rank, name, score);
-	return row;
+function countUp(element, from, to, duration) {
+	if (from === to || prefersReducedMotion()) {
+		element.textContent = to.toLocaleString();
+		return;
+	}
+	const start = performance.now();
+	const step = (now) => {
+		const progress = Math.min(1, (now - start) / duration);
+		const eased = 1 - Math.pow(1 - progress, 3);
+		element.textContent = Math.round(from + (to - from) * eased).toLocaleString();
+		if (progress < 1 && element.isConnected) window.requestAnimationFrame(step);
+	};
+	window.requestAnimationFrame(step);
 }
 
-function resetFinalPodiumReveal() {
-	window.clearTimeout(podiumRevealTimeout);
-	podiumRevealTimeout = null;
+/* ---------- Final podium ---------- */
+
+function resetFinalPodium() {
+	podiumTimeouts.forEach((timeout) => window.clearTimeout(timeout));
+	podiumTimeouts = [];
 	gameView.classList.remove("victory-reveal");
 	const podium = $("#final-podium");
-	podium.dataset.round = "";
-	podium.classList.remove("is-teasing", "is-crowned");
-	podium.removeAttribute("aria-hidden");
+	if (!podium.dataset.key) return;
+	podium.dataset.key = "";
+	podium.className = "final-podium";
+	podium.replaceChildren();
 	$("#podium-confetti").replaceChildren();
 	$("#podium-actions").hidden = true;
 	$("#podium-hint").hidden = true;
-	$("#podium-title").textContent = "Time to crown a champion!";
-	$("#podium-intro").textContent = "The excuses are in. Here are this match's top players.";
+	$("#podium-you").hidden = true;
+	$("#podium-title").textContent = "Final results";
 }
 
 function launchVictoryConfetti(layer) {
 	const colors = ["#f5c928", "#fff8df", "#20b8eb", "#ed8b72", "#8fe0bb"];
-	const count = window.matchMedia("(max-width: 640px)").matches ? 32 : 52;
+	const count = window.matchMedia("(max-width: 640px)").matches ? 36 : 60;
 	for (let index = 0; index < count; index += 1) {
 		const piece = document.createElement("span");
 		piece.className = "victory-confetti-piece";
 		piece.style.left = `${Math.random() * 100}%`;
 		piece.style.backgroundColor = colors[index % colors.length];
-		piece.style.animationDelay = `${Math.random() * 360}ms`;
+		piece.style.animationDelay = `${Math.random() * 420}ms`;
 		piece.style.setProperty("--confetti-drift", `${Math.round(Math.random() * 180 - 90)}px`);
 		piece.style.setProperty("--confetti-spin", `${Math.round(Math.random() * 720 + 360)}deg`);
 		piece.addEventListener("animationend", () => piece.remove(), { once: true });
@@ -1425,33 +1627,37 @@ function launchVictoryConfetti(layer) {
 	}
 }
 
-function renderFinalPodium() {
+function renderFinalPodium(state) {
 	const podium = $("#final-podium");
-	const players = Object.values(game.players).sort((a, b) => b.score - a.score || a.order - b.order);
-	const renderKey = `${game.round}:${game.totalRounds}:${game.winnerSubmissionId || ""}:${players.map((player) => `${player.id}:${player.score}`).join("|")}`;
-	if (podium.dataset.round === renderKey) return;
-	window.clearTimeout(podiumRevealTimeout);
-	podiumRevealTimeout = null;
-	podium.dataset.round = renderKey;
-	podium.classList.remove("is-crowned");
-	podium.classList.add("is-teasing");
-	podium.setAttribute("aria-hidden", "true");
-	podium.replaceChildren();
+	const ranked = Object.values(state.players).sort((a, b) => b.score - a.score || a.order - b.order);
+	$("#play-again-button").hidden = !isHost;
+	$("#podium-hint").textContent = "Waiting for the host to play again…";
+	const key = `${state.round}:${ranked.map((player) => `${player.id}:${player.score}`).join("|")}`;
+	if (podium.dataset.key === key) return;
+	resetFinalPodium();
+	gameView.classList.add("victory-reveal");
+	podium.dataset.key = key;
 
-	const spotlight = document.createElement("div");
-	spotlight.className = "podium-spotlight";
-	spotlight.setAttribute("aria-hidden", "true");
-	podium.append(spotlight);
-
-	const podiumPlaces = ["1st place", "2nd place", "3rd place"];
-	const podiumClasses = ["first", "second", "third"];
-	players.slice(0, 3).forEach((player, index) => {
-		const entry = document.createElement("div");
-		entry.className = `podium-player podium-player--${podiumClasses[index]}`;
-		entry.setAttribute("role", "listitem");
-		const place = document.createElement("span");
-		place.className = "podium-place";
-		place.textContent = podiumPlaces[index];
+	for (const place of [2, 1, 3]) {
+		const player = ranked[place - 1];
+		const column = document.createElement("div");
+		column.className = `podium-column podium-column--${place}`;
+		column.setAttribute("role", "listitem");
+		if (!player) {
+			column.classList.add("is-empty");
+			podium.append(column);
+			continue;
+		}
+		column.setAttribute("aria-label", `Place ${place}: ${player.name}, ${player.score} points`);
+		const person = document.createElement("div");
+		person.className = "podium-person";
+		if (place === 1) {
+			const crown = document.createElement("span");
+			crown.className = "podium-crown";
+			crown.setAttribute("aria-hidden", "true");
+			crown.textContent = "👑";
+			person.append(crown);
+		}
 		const avatar = document.createElement("span");
 		avatar.className = "podium-avatar";
 		avatar.setAttribute("aria-hidden", "true");
@@ -1459,86 +1665,218 @@ function renderFinalPodium() {
 		const name = document.createElement("span");
 		name.className = "podium-name";
 		name.textContent = player.name;
-		const score = document.createElement("span");
-		score.className = "podium-points";
-		score.textContent = `${player.score.toLocaleString()} pts`;
-		if (index === 0) {
-			const crown = document.createElement("span");
-			crown.className = "podium-crown";
-			crown.setAttribute("aria-hidden", "true");
-			crown.textContent = "👑";
-			entry.append(place, crown, avatar, name, score);
-		} else {
-			entry.append(place, avatar, name, score);
-		}
-		podium.append(entry);
-	});
-
-	const remainingPlayers = players.slice(3);
-	const rest = $("#final-leaderboard");
-	rest.replaceChildren();
-	rest.hidden = remainingPlayers.length === 0;
-	if (remainingPlayers.length > 0) {
-		const title = document.createElement("h3");
-		title.className = "podium-leaderboard-title";
-		title.textContent = "And the rest of the room...";
-		rest.append(title);
-		remainingPlayers.forEach((player, index) => rest.append(createScoreRow(player, index + 4)));
+		const points = document.createElement("span");
+		points.className = "podium-points";
+		points.textContent = `${player.score.toLocaleString()} pts`;
+		person.append(avatar, name, points);
+		const block = document.createElement("div");
+		block.className = "podium-block";
+		const number = document.createElement("span");
+		number.className = "podium-block-number";
+		number.textContent = String(place);
+		block.append(number);
+		column.append(person, block);
+		podium.append(column);
 	}
 
-	$("#podium-title").textContent = "The room has spoken...";
-	$("#podium-intro").textContent = "The spotlight is searching for this match's champion.";
-	const actions = $("#podium-actions");
-	const hint = $("#podium-hint");
-	const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-	actions.hidden = true;
-	hint.hidden = true;
-	const revealWinner = () => {
-		podiumRevealTimeout = null;
-		podium.classList.remove("is-teasing");
-		podium.classList.add("is-crowned");
-		podium.removeAttribute("aria-hidden");
-		const champion = players[0];
-		$("#podium-title").textContent = champion ? `The crown goes to ${champion.name}!` : "The match is complete!";
-		$("#podium-intro").textContent = champion
-			? `${champion.score.toLocaleString()} points. The room's most convincing chaos agent.`
-			: "Thanks for playing!";
-		if (champion && !prefersReducedMotion) launchVictoryConfetti($("#podium-confetti"));
-		actions.hidden = false;
-		$("#play-again-button").disabled = !isHost;
-		hint.textContent = isHost
-			? "The host can start another match, or everyone can head back to the menu."
-			: "Waiting for the host to play again. You can also exit the room.";
-		hint.hidden = false;
+	const winner = ranked[0];
+	const myIndex = ranked.findIndex((player) => player.id === myPeerId);
+	const steps = [
+		["show-3", 700],
+		["show-2", 2100],
+		["drumroll", 3500],
+		["show-1", 5100],
+		["done", 6300]
+	];
+	const runStep = (step) => {
+		podium.classList.add(step);
+		if (step === "drumroll") $("#podium-title").textContent = "And the winner is…";
+		if (step === "show-1" && winner) {
+			$("#podium-title").textContent = `${winner.name} wins!`;
+			if (!prefersReducedMotion()) launchVictoryConfetti($("#podium-confetti"));
+		}
+		if (step === "done") {
+			$("#podium-actions").hidden = false;
+			$("#podium-hint").hidden = isHost;
+			if (myIndex >= 3) {
+				$("#podium-you").textContent = `You finished #${myIndex + 1} of ${ranked.length} · ${ranked[myIndex].score.toLocaleString()} pts`;
+				$("#podium-you").hidden = false;
+			}
+		}
 	};
-	if (players.length === 0 || prefersReducedMotion) {
-		revealWinner();
+	if (prefersReducedMotion()) {
+		steps.forEach(([step]) => runStep(step));
 		return;
 	}
-	podiumRevealTimeout = window.setTimeout(revealWinner, 3600);
+	for (const [step, delay] of steps) {
+		podiumTimeouts.push(window.setTimeout(() => runStep(step), delay));
+	}
 }
 
-function chooseVictim(previousVictimId = null, random = false) {
-	const ids = activePlayerIds();
-	if (ids.length === 0) return null;
-	if (random || !previousVictimId || !ids.includes(previousVictimId)) {
-		return random ? randomItem(ids) : ids[0];
+/* ---------- Emoji reactions ---------- */
+
+function renderReactionDock(state) {
+	const writingNow = state && (
+		(state.phase === "prompt" && myPeerId === state.storytellerId) ||
+		(state.phase === "writing" && myPeerId !== state.storytellerId && !state.iSubmitted)
+	);
+	const visible = Boolean(state) && currentView === "game" && !writingNow;
+	$("#reaction-dock").hidden = !visible;
+	if (!visible) setReactionPicker(false);
+}
+
+function setReactionPicker(open) {
+	$("#reaction-picker").hidden = !open;
+	$("#reaction-toggle").setAttribute("aria-expanded", String(open));
+}
+
+function showReaction(emoji) {
+	const layer = $("#reaction-layer");
+	if (layer.childElementCount > 40 || prefersReducedMotion()) return;
+	const bubble = document.createElement("span");
+	bubble.className = "flying-reaction";
+	bubble.textContent = emoji;
+	bubble.style.left = `${6 + Math.random() * 88}%`;
+	bubble.style.setProperty("--sway", `${Math.round(Math.random() * 60 - 30)}px`);
+	bubble.style.setProperty("--spin", `${Math.round(Math.random() * 40 - 20)}deg`);
+	bubble.addEventListener("animationend", () => bubble.remove(), { once: true });
+	layer.append(bubble);
+}
+
+function broadcastReaction(emoji) {
+	showReaction(emoji);
+	for (const [id, connection] of peerConnections) {
+		if (game.players[id]?.connected) safeSend(connection, { type: "reaction", emoji });
 	}
-	return ids[(ids.indexOf(previousVictimId) + 1) % ids.length];
+}
+
+/* ---------- Host: game flow ---------- */
+
+function clearHostTimers() {
+	stopCountdown();
+	window.clearTimeout(cardStepTimeout);
+	window.clearTimeout(botStorytellerTimeout);
+	cardStepTimeout = null;
+	botStorytellerTimeout = null;
+}
+
+function drawScenario() {
+	if (!game.scenarioDeck.length) game.scenarioDeck = shuffle(SCENARIOS);
+	return game.scenarioDeck.pop();
+}
+
+function resetRoundState() {
+	clearHostTimers();
+	game.prompt = "";
+	game.submissions = [];
+	game.drafts = {};
+	game.cardIndex = -1;
+	game.cardStage = "voting";
+	game.cardVotes = {};
+	game.decoyVotes = {};
+	game.cardResults = {};
+	game.skippedRound = false;
+	game.notice = "";
+	game.roundStartScores = Object.fromEntries(Object.values(game.players).map((player) => [player.id, player.score]));
+}
+
+function startGame() {
+	if (!isHost || game.phase !== "lobby") return;
+	if (currentHumanCount() < 2) {
+		showToast("At least two human players are needed.", "error");
+		return;
+	}
+	for (const [id, player] of Object.entries(game.players)) {
+		if (!player.connected) delete game.players[id];
+		else player.score = 0;
+	}
+	game.scenarioDeck = [];
+	if (game.mode === "storyteller") {
+		game.storytellerQueue = shuffle(activeRoomPlayers().map((player) => player.id));
+		game.totalRounds = Math.min(MAX_ROUNDS, game.storytellerQueue.length);
+		game.storytellerQueue = game.storytellerQueue.slice(0, game.totalRounds);
+	} else {
+		game.storytellerQueue = [];
+	}
+	game.round = 1;
+	startRound();
+}
+
+function startRound() {
+	resetRoundState();
+	if (game.mode === "storyteller") {
+		while (game.storytellerQueue.length >= game.round &&
+			!game.players[game.storytellerQueue[game.round - 1]]?.connected) {
+			game.storytellerQueue.splice(game.round - 1, 1);
+		}
+		game.totalRounds = Math.max(1, game.storytellerQueue.length);
+		if (game.round > game.storytellerQueue.length) {
+			finishMatch();
+			return;
+		}
+		game.storytellerId = game.storytellerQueue[game.round - 1];
+		game.phase = "prompt";
+		const storyteller = game.players[game.storytellerId];
+		if (storyteller.isBot) {
+			botStorytellerTimeout = window.setTimeout(() => {
+				if (game.phase === "prompt" && game.storytellerId === storyteller.id) {
+					submitPrompt(storyteller.id, drawScenario());
+				}
+			}, BOT_STORYTELLER_DELAY_MS);
+		} else {
+			startPromptTimer();
+		}
+	} else {
+		game.storytellerId = null;
+		game.prompt = drawScenario();
+		beginWriting();
+	}
+	broadcastState();
 }
 
 function startPromptTimer() {
 	startCountdown(game.promptSeconds, () => {
-		if (game.phase !== "prompt" || !game.victimId) return;
-		const draft = game.drafts[game.victimId]?.prompt;
-		submitPrompt(game.victimId, draft || randomItem(SCENARIOS));
+		if (game.phase !== "prompt" || !game.storytellerId) return;
+		const draft = cleanText(game.drafts[game.storytellerId]?.prompt, SITUATION_MAX_LENGTH);
+		if (draft) submitPrompt(game.storytellerId, draft);
+		else skipRound();
 	});
 }
 
+function submitPrompt(playerId, prompt) {
+	if (game.phase !== "prompt" || playerId !== game.storytellerId) return;
+	const cleaned = cleanText(prompt, SITUATION_MAX_LENGTH);
+	if (!cleaned) return;
+	clearHostTimers();
+	game.prompt = cleaned;
+	game.drafts = {};
+	game.notice = "";
+	beginWriting();
+	broadcastState();
+}
+
+function skipRound() {
+	clearHostTimers();
+	const storyteller = game.players[game.storytellerId];
+	if (storyteller) {
+		storyteller.score = Math.max(MIN_SCORE, storyteller.score - EMPTY_SITUATION_PENALTY);
+	}
+	game.skippedRound = true;
+	goToLeaderboard();
+}
+
+function beginWriting() {
+	game.phase = "writing";
+	game.submissions = [];
+	game.drafts = {};
+	addBotSubmissions();
+	startCountdown(game.writingSeconds, finishWritingPhase);
+}
+
 function createBotExcuse(prompt, usedExcuses) {
-	const normalizedPrompt = prompt.toLowerCase();
+	const promptWords = new Set(prompt.toLowerCase().match(/[a-z']+/g) || []);
 	const group = BOT_EXCUSE_LIBRARY.find((entry) =>
-		entry.keywords.some((keyword) => normalizedPrompt.includes(keyword))
+		entry.keywords.some((keyword) => promptWords.has(keyword))
 	) || BOT_EXCUSE_LIBRARY[BOT_EXCUSE_LIBRARY.length - 1];
 	let availableExcuses = group.excuses.filter((excuse) => !usedExcuses.has(excuse));
 	if (availableExcuses.length === 0) {
@@ -1553,204 +1891,166 @@ function createBotExcuse(prompt, usedExcuses) {
 
 function addBotSubmissions() {
 	const usedExcuses = new Set();
-	for (const bot of activeRoomPlayers().filter((player) => player.isBot)) {
+	for (const bot of activeRoomPlayers().filter((player) => player.isBot && player.id !== game.storytellerId)) {
 		game.submissions.push({
 			id: makeId(),
 			authorId: bot.id,
-			text: createBotExcuse(game.prompt, usedExcuses),
-			confidence: (96 + Math.random() * 3.9).toFixed(1)
+			text: cleanText(createBotExcuse(game.prompt, usedExcuses), EXCUSE_MAX_LENGTH)
 		});
 	}
 }
 
-function startGame() {
-	if (!isHost || game.phase !== "lobby") return;
-	if (currentHumanCount() < 2) {
-		showToast("At least two human players are needed.", "error");
-		return;
-	}
-	game.round = 1;
-	game.victimId = chooseVictim(null, true);
-	game.prompt = "";
-	game.submissions = [];
-	game.votes = {};
-	game.validations = {};
-	game.drafts = {};
-	game.voteMode = false;
-	game.winnerSubmissionId = null;
-	game.notice = "";
-	game.phase = "prompt";
-	startPromptTimer();
-	broadcastState();
-}
-
-function submitPrompt(playerId, prompt) {
-	if (game.phase !== "prompt" || playerId !== game.victimId) return;
-	const cleaned = cleanText(prompt, 220);
-	if (!cleaned) {
-		showToast("Add a situation before sending it.", "error");
-		return;
-	}
-	stopCountdown();
-	game.prompt = cleaned;
-	game.submissions = [];
-	game.votes = {};
-	game.validations = {};
-	game.drafts = {};
-	game.phase = "writing";
-	addBotSubmissions();
-	game.notice = "";
-	startCountdown(game.writingSeconds, finishWritingPhase);
-	broadcastState();
-}
-
 function allWritersSubmitted() {
-	const writers = activePlayerIds().filter((id) => id !== game.victimId);
+	const writers = activePlayerIds().filter((id) => id !== game.storytellerId);
 	return writers.length > 0 && writers.every((id) => game.submissions.some((submission) => submission.authorId === id));
 }
 
 function submitExcuse(playerId, text) {
-	if (game.phase !== "writing" || playerId === game.victimId || !game.players[playerId]?.connected) return;
+	if (game.phase !== "writing" || playerId === game.storytellerId || !game.players[playerId]?.connected) return;
 	if (game.submissions.some((submission) => submission.authorId === playerId)) return;
-	const cleaned = cleanText(text, 400);
-	if (!cleaned) {
-		if (playerId === myPeerId) showToast("Write an excuse before locking it in.", "error");
-		return;
-	}
+	const cleaned = cleanText(text, EXCUSE_MAX_LENGTH);
+	if (!cleaned) return;
 	delete game.drafts[playerId];
-	game.submissions.push({
-		id: makeId(),
-		authorId: playerId,
-		text: cleaned,
-		confidence: (96 + Math.random() * 3.9).toFixed(1)
-	});
+	game.submissions.push({ id: makeId(), authorId: playerId, text: cleaned });
 	game.notice = "";
 	broadcastState();
-	if (allWritersSubmitted()) beginReveal();
+	if (allWritersSubmitted()) beginTable();
 }
 
 function finishWritingPhase() {
 	if (game.phase !== "writing") return;
 	for (const playerId of activePlayerIds()) {
-		if (playerId === game.victimId ||
+		if (playerId === game.storytellerId ||
 			game.submissions.some((submission) => submission.authorId === playerId)) continue;
-		const draft = game.drafts[playerId]?.excuse;
-		const cleaned = cleanText(draft, 400);
+		const cleaned = cleanText(game.drafts[playerId]?.excuse, EXCUSE_MAX_LENGTH);
 		if (!cleaned) continue;
-		game.submissions.push({
-			id: makeId(),
-			authorId: playerId,
-			text: cleaned,
-			confidence: (96 + Math.random() * 3.9).toFixed(1)
-		});
+		game.submissions.push({ id: makeId(), authorId: playerId, text: cleaned });
 	}
-	beginReveal();
+	beginTable();
 }
 
-function beginReveal() {
+function beginTable() {
 	if (game.phase !== "writing") return;
-	stopCountdown();
-	game.phase = "reveal";
-	game.submissions = shuffle(game.submissions);
-	game.votes = {};
-	game.validations = {};
-	game.voteMode = currentHumanCount() >= 4;
-	game.notice = game.submissions.length
-		? randomItem(REVEAL_NOTICES)
-		: randomItem(TIME_UP_NOTICES);
-	broadcastState();
+	clearHostTimers();
 	if (game.submissions.length === 0) {
-		finishRound(null);
+		game.notice = "Nobody wrote an excuse this round.";
+		goToLeaderboard();
 		return;
 	}
-	if (game.voteMode) {
-		startCountdown(VOTING_SECONDS, finishVoting);
-		broadcastState();
-	}
+	game.submissions = shuffle(game.submissions);
+	game.phase = "table";
+	game.cardIndex = -1;
+	slamNextCard();
 }
 
-function expectedVoters() {
-	return activePlayerIds().filter((id) => id !== game.victimId);
-}
-
-function finishVoting() {
-	if (game.phase !== "reveal" || !game.voteMode) return;
-	const counts = new Map(game.submissions.map((submission) => [submission.id, 0]));
-	for (const submissionId of Object.values(game.votes)) {
-		if (counts.has(submissionId)) counts.set(submissionId, counts.get(submissionId) + 1);
-	}
-	const maxVotes = Math.max(0, ...counts.values());
-	if (maxVotes === 0) {
-		finishRound(null);
+function slamNextCard() {
+	if (game.phase !== "table") return;
+	cardStepTimeout = null;
+	game.cardIndex += 1;
+	const card = currentCard();
+	if (!card) {
+		goToLeaderboard();
 		return;
 	}
-	const leaders = game.submissions.filter((submission) => counts.get(submission.id) === maxVotes);
-	const winner = leaders.length ? randomItem(leaders) : null;
-	finishRound(winner?.id || null);
+	game.cardStage = "voting";
+	game.cardVotes[card.id] = {};
+	game.decoyVotes[card.id] = {};
+	startCountdown(CARD_VOTE_SECONDS, finishCard);
+	broadcastState();
 }
 
-function finishRound(submissionId) {
+function recordVote(playerId, vote) {
+	const card = currentCard();
+	if (!card || game.cardStage !== "voting" || !VOTE_TYPES.includes(vote)) return;
+	if (game.players[playerId]?.isBot) return;
+	if (card.authorId === playerId) {
+		if (!game.decoyVotes[card.id][playerId]) {
+			game.decoyVotes[card.id][playerId] = vote;
+			broadcastState();
+		}
+		return;
+	}
+	if (game.cardVotes[card.id][playerId]) return;
+	game.cardVotes[card.id][playerId] = vote;
+	broadcastState();
+	if (expectedCardVoters(card).every((id) => game.cardVotes[card.id][id])) finishCard();
+}
+
+function addBotVotes(card) {
+	const values = { up: 1, meh: 0.5, down: 0 };
+	const humanVotes = Object.values(game.cardVotes[card.id]);
+	const mean = humanVotes.length
+		? humanVotes.reduce((sum, vote) => sum + values[vote], 0) / humanVotes.length
+		: 0.5;
+	for (const bot of activeRoomPlayers().filter((player) => player.isBot && player.id !== card.authorId)) {
+		const target = mean + (Math.random() + Math.random() - 1) * 0.45;
+		game.cardVotes[card.id][bot.id] = target > 0.7 ? "up" : target < 0.3 ? "down" : "meh";
+	}
+}
+
+function finishCard() {
+	const card = currentCard();
+	if (!card || game.cardStage !== "voting") return;
 	stopCountdown();
-	game.winnerSubmissionId = submissionId;
-	const winningSubmission = game.submissions.find((submission) => submission.id === submissionId);
-	if (winningSubmission && game.players[winningSubmission.authorId]) {
-		game.players[winningSubmission.authorId].score += 1000;
-		game.notice = `${game.players[winningSubmission.authorId].name} takes the round!`;
-	} else {
-		game.notice = "No winning excuse this round. The mystery deepens.";
+	addBotVotes(card);
+	const tally = { up: 0, meh: 0, down: 0 };
+	let points = 0;
+	for (const [voterId, vote] of Object.entries(game.cardVotes[card.id])) {
+		tally[vote] += 1;
+		const multiplier = vote === "up" && voterId === game.storytellerId ? STORYTELLER_UP_MULTIPLIER : 1;
+		points += VOTE_POINTS[vote] * multiplier;
+	}
+	const author = game.players[card.authorId];
+	if (author) author.score = Math.min(MAX_SCORE, author.score + points);
+	const total = tally.up + tally.meh + tally.down;
+	const stamp = total > 0 && tally.down > total / 2
+		? "busted"
+		: total > 0 && tally.up >= total / 2
+			? "approved"
+			: "meh";
+	game.cardResults[card.id] = { ...tally, stamp };
+	game.cardStage = "stamped";
+	broadcastState();
+	cardStepTimeout = window.setTimeout(slamNextCard, CARD_STAMP_MS);
+}
+
+function goToLeaderboard() {
+	clearHostTimers();
+	if (game.round >= game.totalRounds) {
+		finishMatch();
+		return;
 	}
 	game.phase = "roundEnd";
+	broadcastState();
+}
+
+function finishMatch() {
+	clearHostTimers();
+	game.round = Math.min(game.round, game.totalRounds);
+	game.phase = "final";
+	game.notice = "";
 	broadcastState();
 }
 
 function advanceMatch() {
 	if (!isHost) return;
 	if (game.phase === "final") {
-		for (const player of Object.values(game.players)) player.score = 0;
-		game.round = 1;
-		game.victimId = chooseVictim(null, true);
-		game.phase = "prompt";
-		game.prompt = "";
-		game.submissions = [];
-		game.votes = {};
-		game.validations = {};
-		game.drafts = {};
-		game.voteMode = false;
-		game.winnerSubmissionId = null;
-		game.notice = "";
-		startPromptTimer();
-		broadcastState();
+		game.phase = "lobby";
+		startGame();
+		if (game.phase === "lobby") broadcastState();
 		return;
 	}
 	if (game.phase !== "roundEnd") return;
-	if (game.round >= game.totalRounds) {
-		game.phase = "final";
-		game.notice = `${game.totalRounds} ${game.totalRounds === 1 ? "round" : "rounds"}. One deeply questionable champion.`;
-		broadcastState();
-		return;
-	}
 	game.round += 1;
-	game.victimId = chooseVictim(game.victimId);
-	game.phase = "prompt";
-	game.prompt = "";
-	game.submissions = [];
-	game.votes = {};
-	game.validations = {};
-	game.drafts = {};
-	game.voteMode = false;
-	game.winnerSubmissionId = null;
-	game.notice = "";
-	startPromptTimer();
-	broadcastState();
+	startRound();
 }
 
 function updateDraft(playerId, kind, value) {
 	if (typeof value !== "string" || value.length > 1000) return;
-	if (kind === "prompt" && game.phase === "prompt" && playerId === game.victimId) {
-		game.drafts[playerId] = { prompt: cleanText(value, 220) };
-	} else if (kind === "excuse" && game.phase === "writing" && playerId !== game.victimId) {
-		const current = game.drafts[playerId] || {};
-		game.drafts[playerId] = { ...current, excuse: cleanText(value, 400) };
+	if (kind === "prompt" && game.phase === "prompt" && playerId === game.storytellerId) {
+		game.drafts[playerId] = { prompt: cleanText(value, SITUATION_MAX_LENGTH) };
+	} else if (kind === "excuse" && game.phase === "writing" && playerId !== game.storytellerId) {
+		game.drafts[playerId] = { excuse: cleanText(value, EXCUSE_MAX_LENGTH) };
 	}
 }
 
@@ -1761,43 +2061,22 @@ function handleHostAction(playerId, action, payload) {
 			updateDraft(playerId, payload.kind, payload.text);
 			break;
 		case "prompt":
-			if (playerId === game.victimId) submitPrompt(playerId, payload.prompt);
+			if (typeof payload.prompt === "string") submitPrompt(playerId, payload.prompt);
 			break;
 		case "excuse":
-			submitExcuse(playerId, payload.text);
-			break;
-		case "select-winner":
-			if (game.phase === "reveal" && !game.voteMode && playerId === game.victimId) {
-				const valid = game.submissions.some((submission) => submission.id === payload.submissionId);
-				if (valid) finishRound(payload.submissionId);
-			}
+			if (typeof payload.text === "string") submitExcuse(playerId, payload.text);
 			break;
 		case "vote":
-			if (game.phase === "reveal" && game.voteMode && playerId !== game.victimId &&
-				expectedVoters().includes(playerId) && !game.votes[playerId]) {
-				const submission = game.submissions.find((item) => item.id === payload.submissionId);
-				if (!submission || submission.authorId === playerId) return;
-				game.votes[playerId] = submission.id;
-				game.notice = `${Object.keys(game.votes).length} vote${Object.keys(game.votes).length === 1 ? "" : "s"} received.`;
-				broadcastState();
-				if (expectedVoters().every((id) => game.votes[id])) finishVoting();
-			}
+			if (game.phase === "table") recordVote(playerId, payload.vote);
 			break;
-		case "validate":
-			if (game.phase === "reveal") {
-				const submission = game.submissions.find((item) => item.id === payload.submissionId);
-				if (!submission || submission.authorId === playerId) return;
-				const validators = game.validations[submission.id] || [];
-				if (validators.includes(playerId) || validators.length >= VALIDATIONS_PER_EXCUSE) return;
-				const author = game.players[submission.authorId];
-				if (!author) return;
-				validators.push(playerId);
-				game.validations[submission.id] = validators;
-				author.score += VALIDATION_POINTS;
-				game.notice = `An excuse gained ${VALIDATION_POINTS} validation points.`;
-				broadcastState();
-			}
+		case "react": {
+			if (!REACTION_EMOJIS.includes(payload.emoji) || game.phase === "lobby") return;
+			const now = Date.now();
+			if (now - (lastReactionAt.get(playerId) || 0) < REACTION_COOLDOWN_MS) return;
+			lastReactionAt.set(playerId, now);
+			broadcastReaction(payload.emoji);
 			break;
+		}
 		default:
 			console.warn("Ignored unknown game action:", action);
 	}
@@ -1832,68 +2111,55 @@ function handlePlayerDisconnect(id) {
 	delete game.drafts[id];
 	const name = player.name;
 
-	if (currentHumanCount() < 2 && game.phase !== "lobby") {
-		stopCountdown();
+	if (game.phase === "lobby") {
+		game.notice = `${name} left the room.`;
+		broadcastState();
+		return;
+	}
+	if (currentHumanCount() < 2) {
+		resetRoundState();
 		game.phase = "lobby";
 		game.round = 1;
-		game.victimId = null;
-		game.prompt = "";
-		game.submissions = [];
-		game.votes = {};
-		game.validations = {};
-		game.drafts = {};
-		game.voteMode = false;
-		game.winnerSubmissionId = null;
-		game.notice = `${name} disconnected. At least two human players are needed to continue; waiting in the lobby.`;
+		game.storytellerId = null;
+		game.notice = `${name} left. At least two human players are needed, so you're back in the lobby.`;
 		broadcastState();
+		return;
+	}
+	game.notice = `${name} left the game.`;
+
+	if (game.mode === "storyteller") {
+		const queueIndex = game.storytellerQueue.indexOf(id);
+		if (queueIndex > game.round - 1) {
+			game.storytellerQueue.splice(queueIndex, 1);
+			game.totalRounds = Math.max(game.round, game.storytellerQueue.length);
+		}
+	}
+
+	if ((game.phase === "prompt" || game.phase === "writing") && game.storytellerId === id) {
+		game.storytellerQueue.splice(game.round - 1, 1);
+		const notice = `${name} left, so their turn is skipped.`;
+		startRound();
+		if (game.phase !== "final") {
+			game.notice = notice;
+			broadcastState();
+		}
 		return;
 	}
 
 	if (game.phase === "writing") {
-		game.submissions = game.submissions.filter((submission) => submission.authorId !== id);
-		if (game.victimId === id) {
-			stopCountdown();
-			game.phase = "prompt";
-			game.victimId = chooseVictim(id);
-			game.prompt = "";
-			game.submissions = [];
-			game.votes = {};
-			game.validations = {};
-			game.drafts = {};
-			game.notice = `${name} disconnected. The round restarts with a new victim.`;
-			startPromptTimer();
-		} else {
-			game.notice = `${name} disconnected. The timer continues for the remaining writers.`;
-		}
 		broadcastState();
-		if (game.phase === "writing" && allWritersSubmitted()) beginReveal();
+		if (allWritersSubmitted()) beginTable();
 		return;
 	}
 
-	if (game.phase === "prompt" && game.victimId === id) {
-		game.victimId = chooseVictim(id);
-		game.drafts = {};
-		game.notice = `${name} disconnected. ${game.players[game.victimId]?.name || "A new player"} is the victim now.`;
-		startPromptTimer();
-	}
-
-	if (game.phase === "reveal") {
-		delete game.votes[id];
-		if (game.victimId === id) {
-			game.victimId = chooseVictim(id);
-			game.voteMode = true;
-			game.votes = {};
-			game.notice = `${name} disconnected. The remaining players will vote.`;
-			startCountdown(VOTING_SECONDS, finishVoting);
-		} else {
-			game.notice = `${name} disconnected. The remaining players can still decide.`;
-		}
+	if (game.phase === "table" && game.cardStage === "voting") {
+		const card = currentCard();
+		if (card) delete game.cardVotes[card.id][id];
 		broadcastState();
-		if (game.voteMode && expectedVoters().every((voterId) => game.votes[voterId])) finishVoting();
+		if (card && expectedCardVoters(card).every((voterId) => game.cardVotes[card.id][voterId])) finishCard();
 		return;
 	}
 
-	game.notice = `${name} disconnected.`;
 	broadcastState();
 }
 
@@ -1982,21 +2248,6 @@ function showInviteQr() {
 	}
 }
 
-function copyWinningReceipt() {
-	const submission = game.submissions.find((item) => item.id === game.winnerSubmissionId);
-	if (!submission) return;
-	const author = game.players[submission.authorId]?.name || "A mysterious genius";
-	const receiptAuthor = submission.authorName || author;
-	const receipt = [
-		"ExcuseGPT · Party Mode",
-		`Round ${game.round} winning excuse`,
-		`Situation: ${game.prompt}`,
-		`“${submission.text}”`,
-		`Written by: ${receiptAuthor}`,
-		`${submission.confidence}% Gaslight Accuracy · +1,000 points`
-	].join("\n");
-	copyWithFeedback(receipt, "Winning receipt copied!");
-}
 
 function setExpandablePanel(panelId, buttonId, open) {
 	const panel = $(`#${panelId}`);
@@ -2015,7 +2266,7 @@ function setExpandablePanel(panelId, buttonId, open) {
 			panel.hidden = true;
 			panel.classList.remove("is-closing");
 		}
-	}, window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 180);
+	}, prefersReducedMotion() ? 0 : 180);
 }
 
 function toggleRoomSettings() {
@@ -2034,6 +2285,13 @@ function nextPlayerOrder() {
 function changeRoundCount(amount) {
 	if (!isHost || game.phase !== "lobby") return;
 	game.totalRounds = Math.max(1, Math.min(MAX_ROUNDS, game.totalRounds + amount));
+	broadcastState();
+}
+
+function changeGameMode(mode) {
+	if (!isHost || game.phase !== "lobby" || !GAME_MODES.includes(mode) || game.mode === mode) return;
+	game.mode = mode;
+	if (mode === "random") game.totalRounds = Math.max(1, Math.min(MAX_ROUNDS, game.totalRounds));
 	broadcastState();
 }
 
@@ -2090,7 +2348,16 @@ function removeLastBot() {
 
 function leaveRoom(showMessage = true) {
 	leavingRoom = true;
-	stopCountdown();
+	clearHostTimers();
+	resetTable();
+	resetFinalPodium();
+	leaderboardTimeouts.forEach((timeout) => window.clearTimeout(timeout));
+	leaderboardTimeouts = [];
+	leaderboardKey = "";
+	inputPhaseKey = "";
+	lastShownNotice = "";
+	lastReactionAt.clear();
+	renderReactionDock(null);
 	setExpandablePanel("room-settings-panel", "room-settings-button", false);
 	for (const connection of peerConnections.values()) {
 		try {
@@ -2145,6 +2412,10 @@ function navigateBack() {
 		else showView("home");
 		return;
 	}
+	if (currentView === "host-mode") {
+		showView("mode");
+		return;
+	}
 	if (currentView === "invite") {
 		showView("home");
 		return;
@@ -2154,11 +2425,40 @@ function navigateBack() {
 		showView("mode");
 		return;
 	}
-	if (currentView === "lobby" || currentView === "game") {
+	if (currentView === "lobby") {
 		const destination = roomReturnView;
 		leaveRoom(false);
 		showView(destination);
 	}
+}
+
+function submitCardForm(textarea, action, payloadKey, emptyMessage, limit) {
+	const text = cleanText(textarea.value, limit);
+	if (!text) {
+		showToast(emptyMessage, "error");
+		textarea.focus({ preventScroll: true });
+		return;
+	}
+	sendAction(action, { [payloadKey]: text });
+}
+
+function setupCardTilt(card) {
+	if (!window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+	card.addEventListener("pointermove", (event) => {
+		if (prefersReducedMotion()) return;
+		const rect = card.getBoundingClientRect();
+		const x = (event.clientX - rect.left) / rect.width - 0.5;
+		const y = (event.clientY - rect.top) / rect.height - 0.5;
+		card.classList.add("is-hovered");
+		card.style.setProperty("--tilt-x", `${(-y * 8).toFixed(2)}deg`);
+		card.style.setProperty("--tilt-y", `${(x * 10).toFixed(2)}deg`);
+		card.style.setProperty("--mx", `${Math.round((x + 0.5) * 100)}%`);
+		card.style.setProperty("--my", `${Math.round((y + 0.5) * 100)}%`);
+	});
+	card.addEventListener("pointerleave", () => {
+		card.classList.remove("is-hovered");
+		for (const name of ["--tilt-x", "--tilt-y", "--mx", "--my"]) card.style.removeProperty(name);
+	});
 }
 
 playerAvatar.textContent = selectedAvatar;
@@ -2188,7 +2488,9 @@ $("#nickname").addEventListener("keydown", (event) => {
 });
 $("#randomize-avatar-button").addEventListener("click", randomizePlayerAvatar);
 backButton.addEventListener("click", navigateBack);
-$("#host-button").addEventListener("click", setupHost);
+$("#host-button").addEventListener("click", () => showView("host-mode"));
+$("#storyteller-mode-button").addEventListener("click", () => setupHost("storyteller"));
+$("#random-mode-button").addEventListener("click", () => setupHost("random"));
 $("#choose-join-button").addEventListener("click", () => showView("join"));
 $("#join-form").addEventListener("submit", (event) => {
 	event.preventDefault();
@@ -2229,11 +2531,9 @@ $("#confirm-quit-button").addEventListener("click", () => {
 	$("#quit-dialog").close();
 	leaveRoom(false);
 });
-$("#prompt-form").addEventListener("submit", (event) => {
-	event.preventDefault();
-	sendAction("prompt", { prompt: $("#situation-input").value });
-});
 $("#room-settings-button").addEventListener("click", toggleRoomSettings);
+$("#mode-storyteller-setting").addEventListener("click", () => changeGameMode("storyteller"));
+$("#mode-random-setting").addEventListener("click", () => changeGameMode("random"));
 $("#decrease-bots-button").addEventListener("click", removeLastBot);
 $("#increase-bots-button").addEventListener("click", addBot);
 $("#decrease-rounds-button").addEventListener("click", () => changeRoundCount(-1));
@@ -2242,17 +2542,71 @@ $("#decrease-prompt-seconds-button").addEventListener("click", () => changePhase
 $("#increase-prompt-seconds-button").addEventListener("click", () => changePhaseDuration("promptSeconds", 1));
 $("#decrease-writing-seconds-button").addEventListener("click", () => changePhaseDuration("writingSeconds", -1));
 $("#increase-writing-seconds-button").addEventListener("click", () => changePhaseDuration("writingSeconds", 1));
-$("#situation-input").addEventListener("input", (event) => sendDraft("prompt", event.target.value));
-$("#excuse-input").addEventListener("input", (event) => sendDraft("excuse", event.target.value));
-$("#submit-excuse-button").addEventListener("click", () => {
-	sendAction("excuse", { text: $("#excuse-input").value });
+
+const situationInput = $("#situation-input");
+const excuseInput = $("#excuse-input");
+$("#prompt-form").addEventListener("submit", (event) => {
+	event.preventDefault();
+	submitCardForm(situationInput, "prompt", "prompt", "Write a situation before sending it.", SITUATION_MAX_LENGTH);
 });
+$("#submit-excuse-button").addEventListener("click", () => {
+	submitCardForm(excuseInput, "excuse", "text", "Write an excuse before locking it in.", EXCUSE_MAX_LENGTH);
+});
+for (const [textarea, kind] of [[situationInput, "prompt"], [excuseInput, "excuse"]]) {
+	textarea.addEventListener("input", () => {
+		updateCardCount(textarea);
+		fitCardText(textarea);
+		sendDraft(kind, textarea.value);
+	});
+	textarea.addEventListener("keydown", (event) => {
+		if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+		event.preventDefault();
+		if (kind === "prompt") $("#prompt-form").requestSubmit();
+		else $("#submit-excuse-button").click();
+	});
+}
+document.querySelectorAll(".play-card.is-writable").forEach(setupCardTilt);
+document.querySelectorAll(".vote-button").forEach((button) => {
+	button.addEventListener("click", () => castVote(button.dataset.vote));
+});
+
+for (const emoji of REACTION_EMOJIS) {
+	const button = document.createElement("button");
+	button.type = "button";
+	button.className = "reaction-option";
+	button.textContent = emoji;
+	button.setAttribute("aria-label", `Send ${emoji}`);
+	button.addEventListener("click", () => {
+		sendAction("react", { emoji });
+		setReactionPicker(false);
+	});
+	$("#reaction-picker").append(button);
+}
+$("#reaction-toggle").addEventListener("click", () => {
+	setReactionPicker($("#reaction-picker").hidden);
+});
+document.addEventListener("pointerdown", (event) => {
+	if (!$("#reaction-dock").contains(event.target)) setReactionPicker(false);
+});
+
 $("#advance-button").addEventListener("click", advanceMatch);
-$("#copy-receipt-button").addEventListener("click", copyWinningReceipt);
 $("#exit-room-button").addEventListener("click", () => leaveRoom());
 $("#play-again-button").addEventListener("click", advanceMatch);
 $("#device-check-button").addEventListener("click", runDeviceCheck);
 if (reconnectButton) reconnectButton.addEventListener("click", retrySignaling);
+let refitTimeout = null;
+window.addEventListener("resize", () => {
+	window.clearTimeout(refitTimeout);
+	refitTimeout = window.setTimeout(refitVisibleCards, 120);
+}, { passive: true });
+
+function answerMotionQuestion(choice) {
+	saveMotionChoice(choice);
+	$("#motion-dialog").close();
+}
+$("#motion-on-button").addEventListener("click", () => answerMotionQuestion("full"));
+$("#motion-off-button").addEventListener("click", () => answerMotionQuestion("reduced"));
+if (needsMotionQuestion()) $("#motion-dialog").showModal();
 
 const roomFromUrl = new URLSearchParams(window.location.search).get("room");
 if (roomFromUrl && new RegExp(`^[A-Za-z]{${ROOM_CODE_LENGTH}}$`).test(roomFromUrl)) {

@@ -10,6 +10,7 @@
 	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 	<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 	<link rel="stylesheet" href="styles.css">
+	<script src="motion.js"></script>
 	<script src="loading.js"></script>
 	<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" integrity="sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR" crossorigin="anonymous" defer></script>
 	<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js" integrity="sha384-3zSEDfvllQohrq0PHL1fOXJuC/jSOO34H46t6UQfobFOmxE5BpjjaIJY5F2/bMnU" crossorigin="anonymous" defer></script>
@@ -38,6 +39,10 @@
 				<div class="connection" role="status" aria-live="polite" hidden>
 					<span id="connection-dot" class="connection-dot"></span>
 					<span id="connection-label">Not connected</span>
+				</div>
+				<div id="reaction-dock" class="reaction-dock" hidden>
+					<button id="reaction-toggle" class="reaction-toggle" type="button" aria-expanded="false" aria-controls="reaction-picker" aria-label="Send a reaction"><span aria-hidden="true">😂</span></button>
+					<div id="reaction-picker" class="reaction-picker" role="group" aria-label="Reactions" hidden></div>
 				</div>
 				<button id="reconnect-button" class="button ghost small" type="button" hidden>Retry</button>
 			</div>
@@ -101,6 +106,32 @@
 				</div>
 			</section>
 
+			<section id="host-mode-view" class="card view flow-view" hidden>
+				<h1 tabindex="-1">Pick a game mode</h1>
+				<div class="choice-actions">
+					<button id="storyteller-mode-button" class="button choice-button mode-choice" type="button">
+						<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+							<path d="M20.5 5.5 26.5 11.5 12 26H6v-6z"></path>
+							<path d="m17 9 6 6"></path>
+						</svg>
+						<span class="mode-choice-text">
+							<span>Storyteller</span>
+							<span class="mode-choice-copy">Take turns telling what went wrong</span>
+						</span>
+					</button>
+					<button id="random-mode-button" class="button choice-button secondary-choice mode-choice" type="button">
+						<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+							<path d="M9 5h14a4 4 0 0 1 4 4v14a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4V9a4 4 0 0 1 4-4z"></path>
+							<path class="dice-dots" d="M11 11h.01M21 11h.01M16 16h.01M11 21h.01M21 21h.01"></path>
+						</svg>
+						<span class="mode-choice-text">
+							<span>Random situations</span>
+							<span class="mode-choice-copy">Everyone answers a surprise situation</span>
+						</span>
+					</button>
+				</div>
+			</section>
+
 			<section id="join-view" class="card view flow-view" hidden>
 				<h1 tabindex="-1">Join a game</h1>
 				<form id="join-form" class="join-form">
@@ -136,6 +167,13 @@
 					<div class="room-settings-content">
 						<h3>Room settings</h3>
 						<p class="room-setting-copy">Only the host can change settings.</p>
+						<div class="room-setting-row" data-room-setting="mode">
+							<span class="field-label">Game mode</span>
+							<div class="mode-toggle" role="group" aria-label="Game mode">
+								<button id="mode-storyteller-setting" class="mode-toggle-button" type="button" aria-pressed="true">Storyteller</button>
+								<button id="mode-random-setting" class="mode-toggle-button" type="button" aria-pressed="false">Random</button>
+							</div>
+						</div>
 						<div class="room-setting-row" data-room-setting="bots">
 							<span class="field-label">Bots</span>
 							<div class="round-stepper">
@@ -146,7 +184,7 @@
 						</div>
 						<ul id="bot-manager-list" class="bot-manager-list" aria-label="Bots in this room"></ul>
 						<p id="bot-settings-hint" class="status-line"></p>
-						<div class="room-setting-row" data-room-setting="rounds">
+						<div id="rounds-setting-row" class="room-setting-row" data-room-setting="rounds">
 							<span class="field-label">Rounds per match</span>
 							<div class="round-stepper">
 								<button id="decrease-rounds-button" class="button ghost" type="button" aria-label="Decrease rounds">−</button>
@@ -154,7 +192,7 @@
 								<button id="increase-rounds-button" class="button ghost" type="button" aria-label="Increase rounds">+</button>
 							</div>
 						</div>
-						<div class="room-setting-row" data-room-setting="situation-time">
+						<div id="situation-time-setting-row" class="room-setting-row" data-room-setting="situation-time">
 							<span class="field-label">Situation timer (seconds)</span>
 							<div class="round-stepper">
 								<button id="decrease-prompt-seconds-button" class="button ghost" type="button" aria-label="Decrease situation timer">−</button>
@@ -182,75 +220,96 @@
 			<section id="game-view" class="card view" hidden>
 				<div id="round-timer-bar" class="round-timer-bar" role="group" aria-label="Round and time remaining">
 					<div id="timer-fill" class="timer-fill" aria-hidden="true"></div>
-					<span id="round-label" class="round-label">1/3</span>
+					<span id="round-label" class="round-label">Round 1/3</span>
 					<span id="timer" class="timer" aria-label="Time remaining">—</span>
 				</div>
-				<p id="game-notice" class="status-line game-notice" role="status" aria-live="polite"></p>
 
-				<section id="prompt-stage" hidden>
-					<div id="victim-prompt-controls" hidden>
-						<h2>What went wrong?</h2>
-						<p class="subtle">Give your friends a situation to explain.</p>
-						<form id="prompt-form" class="inline-form">
-							<label class="sr-only" for="situation-input">Describe the situation</label>
-							<textarea id="situation-input" maxlength="220" placeholder="I forgot my mom's birthday..."></textarea>
-							<div class="form-actions">
-								<button class="button" type="submit">Send situation</button>
+				<section id="prompt-stage" class="game-stage" hidden>
+					<form id="prompt-form" class="card-writer">
+						<p class="stage-hint">What happened to you?</p>
+						<div class="card-slot">
+							<div class="play-card situation-card is-writable">
+								<span class="card-corner card-corner--tl" aria-hidden="true">!</span>
+								<span class="card-corner card-corner--br" aria-hidden="true">!</span>
+								<span class="play-card-label">Situation</span>
+								<label class="sr-only" for="situation-input">Describe the situation</label>
+								<textarea id="situation-input" class="card-text" maxlength="160" placeholder="I forgot my homework…"></textarea>
+								<span class="card-count" aria-hidden="true"></span>
 							</div>
-						</form>
-					</div>
-					<h2 id="prompt-waiting" class="stage-waiting" hidden></h2>
-				</section>
-
-				<section id="writing-stage" hidden>
-					<h2 id="writing-heading" class="game-stage-title">What's your excuse?</h2>
-					<div class="prompt-box">
-						<p class="field-label">The situation</p>
-						<p id="writing-prompt" class="prompt-text"></p>
-					</div>
-					<div id="writer-controls" hidden>
-						<label class="field" for="excuse-input">
-							<span class="field-label">Your excuse</span>
-							<textarea id="excuse-input" maxlength="400" placeholder="Make it sound as absurd as possible..."></textarea>
-						</label>
-						<div class="form-actions">
-							<button id="submit-excuse-button" class="button mint" type="button">Lock it in</button>
 						</div>
+						<button class="button play-button" type="submit">Send situation</button>
+					</form>
+					<div id="prompt-waiting" class="stage-wait">
+						<div class="card-slot card-slot--small">
+							<div class="play-card card-back card-back--yellow is-thinking" aria-hidden="true"><span class="card-back-mark">!</span></div>
+						</div>
+						<h2 id="prompt-waiting-text" class="stage-wait-text"></h2>
 					</div>
-					<p id="writing-waiting" class="waiting-progress" hidden></p>
 				</section>
 
-				<section id="reveal-stage" hidden>
-					<p id="reveal-instructions" class="subtle"></p>
-					<div id="reveal-cards" class="excuse-list"></div>
-					<p id="vote-progress" class="status-line"></p>
-				</section>
-
-				<section id="results-stage" hidden>
-					<p id="results-kicker" class="kicker">Round results</p>
-					<h2 id="results-title">The room has decided.</h2>
-					<div id="result-cards" class="excuse-list"></div>
-					<h3 class="leaderboard-title">Leaderboard</h3>
-					<div id="leaderboard"></div>
-					<div class="form-actions results-actions">
-						<button id="copy-receipt-button" class="button ghost" type="button" hidden>Copy winning excuse</button>
-						<button id="advance-button" class="button mint" type="button">Next round</button>
+				<section id="writing-stage" class="game-stage" hidden>
+					<div class="situation-strip">
+						<span class="play-card-label">Situation</span>
+						<p id="writing-prompt" class="situation-strip-text"></p>
 					</div>
-					<p id="advance-hint" class="status-line"></p>
+					<div id="writer-controls" class="card-writer">
+						<div class="card-slot">
+							<div id="excuse-flip" class="card-flip">
+								<div class="play-card excuse-card is-writable card-flip-front">
+									<span class="card-corner card-corner--tl" aria-hidden="true">!</span>
+									<span class="card-corner card-corner--br" aria-hidden="true">!</span>
+									<span class="play-card-label">Your excuse</span>
+									<label class="sr-only" for="excuse-input">Your excuse</label>
+									<textarea id="excuse-input" class="card-text" maxlength="150" placeholder="Make it sound as absurd as possible…"></textarea>
+									<span class="card-count" aria-hidden="true"></span>
+								</div>
+								<div class="play-card card-back card-flip-back" aria-hidden="true"><span class="card-back-mark">!</span></div>
+							</div>
+						</div>
+						<button id="submit-excuse-button" class="button play-button" type="button">Lock it in</button>
+						<p id="writing-locked" class="stage-hint" role="status" hidden></p>
+					</div>
+					<div id="storyteller-watch" class="stage-wait">
+						<div id="locked-stack" class="locked-stack" aria-hidden="true"></div>
+						<h2 id="writing-waiting" class="stage-wait-text"></h2>
+					</div>
 				</section>
 
-				<section id="podium-stage" class="podium-screen" aria-labelledby="podium-title" hidden>
+				<section id="table-stage" class="game-stage" hidden>
+					<div class="situation-strip situation-strip--compact">
+						<span class="play-card-label">Situation</span>
+						<p id="table-prompt" class="situation-strip-text"></p>
+					</div>
+					<div id="table" class="table-surface">
+						<span id="table-count" class="table-count"></span>
+						<div id="card-pile" class="card-pile" aria-live="polite"></div>
+					</div>
+					<div class="vote-bar" role="group" aria-label="Rate this excuse">
+						<button class="vote-button vote-button--down" type="button" data-vote="down" aria-label="Thumbs down"><span aria-hidden="true">👎</span></button>
+						<button class="vote-button vote-button--meh" type="button" data-vote="meh" aria-label="Meh"><span aria-hidden="true">😐</span></button>
+						<button class="vote-button vote-button--up" type="button" data-vote="up" aria-label="Thumbs up"><span aria-hidden="true">👍</span></button>
+					</div>
+					<p id="vote-status" class="vote-status" role="status"></p>
+				</section>
+
+				<section id="leaderboard-stage" class="game-stage" hidden>
+					<p id="leaderboard-kicker" class="kicker leaderboard-kicker"></p>
+					<h2 class="leaderboard-heading">Leaderboard</h2>
+					<ol id="leaderboard" class="leaderboard" aria-label="Leaderboard"></ol>
+					<button id="advance-button" class="button play-button" type="button">Next round</button>
+					<p id="advance-hint" class="stage-hint" hidden></p>
+				</section>
+
+				<section id="podium-stage" class="game-stage podium-screen" aria-labelledby="podium-title" hidden>
 					<div id="podium-confetti" class="podium-confetti" aria-hidden="true"></div>
-					<p class="kicker">The final standings</p>
-					<h2 id="podium-title" aria-live="polite">Time to crown a champion!</h2>
-					<p id="podium-intro" class="podium-intro">The excuses are in. Here are this match's top players.</p>
-					<div id="final-podium" class="podium final-podium" role="list" aria-label="Final podium"></div>
-					<div id="final-leaderboard" class="podium-leaderboard" hidden></div>
-					<div id="podium-actions" class="form-actions podium-actions" hidden>
+					<h2 id="podium-title" class="podium-title" aria-live="polite">Final results</h2>
+					<div id="final-podium" class="final-podium" role="list" aria-label="Final podium"></div>
+					<p id="podium-you" class="podium-you" hidden></p>
+					<div id="podium-actions" class="podium-actions" hidden>
 						<button id="exit-room-button" class="button ghost" type="button">Exit room</button>
 						<button id="play-again-button" class="button mint" type="button">Play again</button>
 					</div>
-					<p id="podium-hint" class="status-line" hidden></p>
+					<p id="podium-hint" class="stage-hint" hidden></p>
 				</section>
 			</section>
 		</main>
@@ -273,6 +332,17 @@
 			</div>
 		</div>
 	</dialog>
+	<dialog id="motion-dialog" class="invite-dialog motion-dialog" aria-labelledby="motion-dialog-title">
+		<div class="motion-dialog-content">
+			<h2 id="motion-dialog-title">Play with animations?</h2>
+			<p>Your device or browser is set to reduce motion, so the game would play without animations. You can turn them on just for this game.</p>
+			<div class="motion-dialog-actions">
+				<button id="motion-on-button" class="button play-button" type="button">Play with animations</button>
+				<button id="motion-off-button" class="button ghost" type="button">Play without animations</button>
+			</div>
+		</div>
+	</dialog>
+	<div id="reaction-layer" class="reaction-layer" aria-hidden="true"></div>
 	<div id="toast" class="toast" role="status" aria-live="polite"></div>
 </body>
 </html>
