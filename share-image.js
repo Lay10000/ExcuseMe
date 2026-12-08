@@ -36,6 +36,82 @@ function stampFor(data) {
 
 /* ---------- Drawing helpers ---------- */
 
+// A pearl with the same rainbow shimmer as the holographic cards.
+function drawPearl(ctx, cx, cy, r) {
+	ctx.save();
+	ctx.beginPath();
+	ctx.arc(cx, cy, r, 0, Math.PI * 2);
+	if (ctx.createConicGradient) {
+		const rainbow = ctx.createConicGradient(0.6, cx, cy);
+		[["#ffd1ec", 0], ["#fff1c2", 0.2], ["#c9f0ff", 0.4], ["#d4ffe6", 0.6], ["#ffd1ec", 0.8], ["#fff1c2", 1]]
+			.forEach(([color, stop]) => rainbow.addColorStop(stop, color));
+		ctx.fillStyle = rainbow;
+	} else {
+		ctx.fillStyle = "#fdf6ff";
+	}
+	ctx.fill();
+	const shine = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.4, 0, cx, cy, r);
+	shine.addColorStop(0, "rgb(255 255 255 / 95%)");
+	shine.addColorStop(0.35, "rgb(255 255 255 / 25%)");
+	shine.addColorStop(1, "rgb(120 90 160 / 25%)");
+	ctx.fillStyle = shine;
+	ctx.fill();
+	ctx.lineWidth = Math.max(1, r * 0.16);
+	ctx.strokeStyle = "rgb(120 80 20 / 55%)";
+	ctx.stroke();
+	ctx.restore();
+}
+
+// A small gold crown with rainbow pearls, worn by the winning excuse card.
+function drawCrown(ctx, cx, cy, size, rotation) {
+	const w = size;
+	const h = size * 0.72;
+	ctx.save();
+	ctx.translate(cx, cy);
+	ctx.rotate(rotation);
+	ctx.translate(-w / 2, -h / 2);
+	const outline = () => {
+		ctx.beginPath();
+		ctx.moveTo(w * 0.06, h * 0.9);
+		ctx.lineTo(0, h * 0.22);
+		ctx.lineTo(w * 0.3, h * 0.5);
+		ctx.lineTo(w * 0.5, h * 0.08);
+		ctx.lineTo(w * 0.7, h * 0.5);
+		ctx.lineTo(w, h * 0.22);
+		ctx.lineTo(w * 0.94, h * 0.9);
+		ctx.closePath();
+	};
+	ctx.save();
+	ctx.shadowColor = "rgb(10 18 36 / 35%)";
+	ctx.shadowBlur = w * 0.08;
+	ctx.shadowOffsetY = w * 0.04;
+	outline();
+	const gold = ctx.createLinearGradient(0, 0, w, h);
+	gold.addColorStop(0, "#fff1a6");
+	gold.addColorStop(0.3, "#e9b52c");
+	gold.addColorStop(0.5, "#fff0a0");
+	gold.addColorStop(0.75, "#c99316");
+	gold.addColorStop(1, "#f3cf5e");
+	ctx.fillStyle = gold;
+	ctx.fill();
+	ctx.restore();
+	outline();
+	ctx.lineWidth = w * 0.035;
+	ctx.lineJoin = "round";
+	ctx.strokeStyle = "#8a5d08";
+	ctx.stroke();
+	// Band across the bottom.
+	ctx.beginPath();
+	ctx.roundRect(w * 0.05, h * 0.7, w * 0.9, h * 0.22, h * 0.06);
+	ctx.fillStyle = "rgb(138 93 8 / 28%)";
+	ctx.fill();
+	drawPearl(ctx, 0, h * 0.2, w * 0.085);
+	drawPearl(ctx, w * 0.5, h * 0.06, w * 0.095);
+	drawPearl(ctx, w, h * 0.2, w * 0.085);
+	for (const x of [0.28, 0.5, 0.72]) drawPearl(ctx, w * x, h * 0.81, w * 0.06);
+	ctx.restore();
+}
+
 function roundedRect(ctx, x, y, w, h, r) {
 	ctx.beginPath();
 	ctx.roundRect(x, y, w, h, r);
@@ -162,7 +238,7 @@ const SITUATION_TONES = {
 
 // A playing card like the ones in the game (5:7, corner bubbles, halftone corners).
 // `author` (excuse cards only) is written under the text, like the signature under a quote.
-function drawPlayCard(ctx, { x, y, w, rotation = 0, kind = "excuse", label, text, author = "", maxTextSize, tone = "yellow" }) {
+function drawPlayCard(ctx, { x, y, w, rotation = 0, kind = "excuse", label, text, author = "", maxTextSize, tone = "yellow", crown = false }) {
 	const h = w * 1.4;
 	const isSituation = kind === "situation";
 	const colors = SITUATION_TONES[tone] || SITUATION_TONES.yellow;
@@ -229,6 +305,7 @@ function drawPlayCard(ctx, { x, y, w, rotation = 0, kind = "excuse", label, text
 	const bubbleFill = isSituation ? colors.bubble : SHARE_COLORS.yellow;
 	drawBubble(ctx, w * 0.125, w * 0.125, w * 0.15, bubbleFill, -0.14);
 	drawBubble(ctx, w * 0.875, h - w * 0.125, w * 0.15, bubbleFill, 0.14, true);
+	if (crown) drawCrown(ctx, w * 0.9, w * 0.02, w * 0.3, 0.32);
 
 	ctx.font = shareFont(w * 0.046, 900);
 	ctx.fillStyle = isSituation ? colors.label : "#a07a10";
@@ -443,7 +520,7 @@ function drawShareSquare(ctx, data, options = {}) {
 	const cardW = 430;
 	const author = data.authorName ? `${data.authorAvatar || ""} ${data.authorName}`.trim() : "";
 	drawPlayCard(ctx, { x: 85, y: 235, w: cardW, rotation: -0.09, kind: "situation", label: "Situation", text: data.situation, maxTextSize: 48, tone: options.tone || "dark" });
-	drawPlayCard(ctx, { x: 560, y: 220, w: cardW, rotation: 0.07, label: "Excuse", text: data.excuse, author, maxTextSize: 54 });
+	drawPlayCard(ctx, { x: 560, y: 220, w: cardW, rotation: 0.07, label: "Excuse", text: data.excuse, author, maxTextSize: 54, crown: true });
 
 	drawBrandUrl(ctx, w / 2, 990, 66, data.url);
 }
