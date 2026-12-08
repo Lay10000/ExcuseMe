@@ -278,20 +278,6 @@ input:focus, textarea:focus { border-color: var(--ink); outline: none; box-shado
 #home-view, #invite-view, .flow-view { width: min(100%, 520px); align-self: center; }
 #home-view, #invite-view { margin: 0 auto; }
 .flow-view { margin: 0 auto; }
-.age-rating-banner {
-	display: flex;
-	width: fit-content;
-	align-items: center;
-	gap: 8px;
-	margin: 0 auto 20px;
-	padding: 6px 12px;
-	border: 2px solid var(--ink);
-	border-radius: 999px;
-	background: linear-gradient(180deg, #fff5c8, var(--color-main-soft));
-	box-shadow: 2px 2px 0 var(--ink);
-}
-.age-rating-value { font-size: 0.9rem; font-weight: 900; }
-.age-rating-label { color: #795b09; font-size: 0.61rem; font-weight: 900; letter-spacing: 0.11em; }
 .player-picker { display: grid; width: min(100%, 360px); justify-items: center; gap: 14px; margin: 0 auto; animation: soft-pop 720ms cubic-bezier(0.34, 1.56, 0.64, 1) both; }
 #invite-view h1 { margin: 0 0 20px; text-align: center; }
 .avatar-choice { position: relative; margin-bottom: 5px; }
@@ -339,6 +325,8 @@ input:focus, textarea:focus { border-color: var(--ink); outline: none; box-shado
 .player-name-input { min-height: 54px; text-align: center; }
 .play-button { width: 100%; min-height: 54px; }
 .play-disclaimer { max-width: 34ch; margin: -5px 0 0; color: var(--muted); font-size: 0.7rem; line-height: 1.45; text-align: center; }
+.legal-links { margin: -8px 0 0; color: var(--muted); font-size: 0.7rem; font-weight: 700; }
+.legal-links a { color: inherit; }
 .sr-only {
 	position: absolute;
 	width: 1px;
@@ -521,7 +509,6 @@ input:focus, textarea:focus { border-color: var(--ink); outline: none; box-shado
 	container-type: inline-size;
 	animation: card-idle-shine 7s ease-in-out infinite alternate;
 }
-.play-card.is-hovered { animation: none; }
 /* Halftone dots growing from the two marked corners, like the site background. */
 .play-card::before {
 	content: "";
@@ -608,13 +595,13 @@ textarea.card-text::placeholder { color: rgb(21 42 74 / 38%); }
 .situation-card textarea.card-text::placeholder { color: rgb(21 42 74 / 45%); }
 .card-count { position: absolute; z-index: 3; bottom: 7cqw; left: 11cqw; color: #b5432f; font-size: 4.6cqw; font-weight: 900; }
 
-/* Cards you write on tilt toward the pointer. */
+/* Cards you write on float slowly on their own. */
 .card-slot { display: grid; width: 100%; min-height: 0; flex: 1; place-items: center; container-type: size; perspective: 900px; }
 .card-slot > .play-card, .card-slot > .card-flip { height: min(100cqh, 138cqw, 460px); }
 .card-slot--small { flex: 0 0 auto; height: 150px; }
 .play-card.is-writable {
-	transform: rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg));
-	transition: transform 260ms ease-out, box-shadow 260ms ease;
+	animation: card-idle-shine 7s ease-in-out infinite alternate, card-float 6s ease-in-out infinite;
+	transition: box-shadow 260ms ease;
 }
 .play-card.is-writable:focus-within { box-shadow: inset 0 0 0 1px rgb(21 42 74 / 20%), 0 16px 30px rgb(10 18 36 / 32%), 0 0 0 5px rgb(255 255 255 / 70%); }
 .card-flip { position: relative; aspect-ratio: 5 / 7; transform-style: preserve-3d; transition: transform 720ms cubic-bezier(0.34, 1.3, 0.64, 1); }
@@ -836,6 +823,18 @@ textarea.card-text::placeholder { color: rgb(21 42 74 / 38%); }
 #leaderboard-stage .play-button { max-width: 360px; flex: 0 0 auto; align-self: center; }
 #leaderboard-stage .stage-hint { flex: 0 0 auto; }
 
+/* ---------- Ad break ---------- */
+.ad-break-stage { justify-content: center; align-items: center; gap: 8px; text-align: center; }
+.ad-break-mark { display: grid; width: 92px; height: 92px; place-items: center; margin-bottom: 6px; border: var(--outline-width) solid var(--ink); border-radius: 26px; background: linear-gradient(145deg, #ffe46d, var(--color-main)); box-shadow: 3px 4px 0 var(--ink); font-size: 2.6rem; transform: rotate(-4deg); animation: card-thinking 2.6s ease-in-out infinite; }
+.ad-break-title { margin: 0; }
+.ad-break-text { max-width: 30ch; margin: 0; color: var(--muted); font-weight: 700; }
+
+/* Fake ad used only on localhost (ads.js). */
+.test-ad { position: fixed; z-index: 1000; inset: 0; display: grid; place-items: center; padding: 20px; background: rgb(10 18 36 / 82%); }
+.test-ad-box { display: grid; width: min(100%, 380px); gap: 12px; padding: 26px; border: var(--outline-width) solid var(--ink); border-radius: 22px; background: #fff; text-align: center; }
+.test-ad-label { margin: 0; color: #b5432f; font-size: 0.75rem; font-weight: 900; letter-spacing: 0.14em; text-transform: uppercase; }
+.test-ad-text { margin: 0 0 6px; font-weight: 700; }
+
 /* ---------- Final podium ---------- */
 #game-view.victory-reveal {
 	background: radial-gradient(ellipse at 50% 30%, #34436d 0%, #1c2948 52%, #111a31 100%);
@@ -968,6 +967,10 @@ textarea.card-text::placeholder { color: rgb(21 42 74 / 38%); }
 	0% { --mx: 10%; --my: 10%; }
 	50% { --mx: 70%; --my: 45%; }
 	100% { --mx: 40%; --my: 90%; }
+}
+@keyframes card-float {
+	0%, 100% { transform: rotateX(2deg) rotateY(-3deg) translateY(0); }
+	50% { transform: rotateX(-2deg) rotateY(3deg) translateY(-6px); }
 }
 @keyframes card-thinking {
 	0%, 100% { transform: rotate(-3deg) translateY(0); }
@@ -1187,6 +1190,11 @@ textarea.card-text::placeholder { color: rgb(21 42 74 / 38%); }
 .motion-dialog { width: min(400px, calc(100vw - 28px)); }
 .motion-dialog-content { display: grid; justify-items: center; gap: 10px; padding: 24px; text-align: center; }
 .motion-dialog-content h2, .motion-dialog-content p { margin: 0; }
+.character-preview { font-size: 1.9rem; letter-spacing: 0.08em; }
+.character-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; width: 100%; }
+.character-option { aspect-ratio: 1; padding: 0; border: 2px solid transparent; border-radius: 12px; background: var(--paper); font-size: 1.5rem; cursor: pointer; }
+.character-option:hover, .character-option:focus-visible { border-color: var(--ink); }
+.character-option[aria-pressed="true"] { border-color: var(--ink); background: var(--color-main); box-shadow: 2px 2px 0 var(--ink); }
 .motion-dialog-content h2 { font-size: clamp(1.45rem, 5vw, 1.8rem); }
 .motion-dialog-content p { color: var(--muted); font-size: 0.9rem; line-height: 1.45; }
 .motion-dialog-actions { display: grid; width: 100%; gap: 10px; margin-top: 6px; }

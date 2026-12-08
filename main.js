@@ -18,12 +18,20 @@ const MAX_PHASE_SECONDS = 120;
 const PHASE_SECONDS_STEP = 5;
 const CARD_VOTE_SECONDS = 12;
 const CARD_READ_DELAY_MS = 1500;
+// The host waits at most this long for everyone to finish their ad, so a stuck ad never blocks the match.
+const AD_BREAK_MAX_MS = 45000;
+// A/B test: half the matches show the ad before round 1, the other half before the podium.
+const AD_SLOTS = ["start", "podium"];
 const CARD_STAMP_MS = 1900;
 const BOT_STORYTELLER_DELAY_MS = 2500;
 const REACTION_EMOJIS = ["😂", "💀", "🔥", "👏", "😬", "🤡"];
 const REACTION_COOLDOWN_MS = 700;
 const STAMP_LABELS = { approved: "Approved", meh: "Meh", busted: "Busted" };
+// Everyone starts as a random free character. Watching one rewarded ad unlocks the full list on this device.
 const AVATARS = ["🦊", "🐸", "🦄", "🐙", "🦁", "🐼", "🐨", "🐯", "🐵", "🐲", "🐧", "🦉"];
+const BONUS_AVATARS = ["🦖", "🐢", "🦈", "🦩", "🐳", "🦔", "🦦", "🐝", "🐷", "🐮", "🦥", "👽", "🤖", "👻", "🤠", "🥸"];
+const ALL_AVATARS = [...AVATARS, ...BONUS_AVATARS];
+const CHARACTER_STORAGE_KEY = "excuseme_character";
 const RANDOM_PLAYER_NAMES = ["Mischief Mouse", "Captain Pickle", "Noodle Wizard", "Sneaky Squirrel", "Bouncy Bean", "Jellybean Knight", "Dizzy Dragon", "Mystery Goose"];
 const BOT_NAMES = ["Mildly Suspicious", "The Excuse Intern", "Captain Alibi", "Definitely Busy", "Calendar Goblin", "Plausible-ish"];
 const PEER_OPTIONS = {
@@ -58,93 +66,114 @@ const SCENARIOS = [
 	"I told my dentist I floss daily and now they want to see my technique."
 ];
 
-// Expand this local-only library by adding keyword groups and quote arrays.
+// Bots answer from the group whose keywords match the situation, mixed with general excuses.
+// The last group (no keywords) is the general pool. Keep everything clean: the game is for everyone.
 const BOT_EXCUSE_LIBRARY = [
 	{
-		keywords: ["boss", "office", "work", "shift", "meeting", "coworker", "late"],
+		keywords: ["boss", "office", "work", "shift", "meeting", "coworker", "late", "cake", "manager", "building"],
 		excuses: [
-			"My calendar invited a hot anime girl.",
-			"My printer decided to make out with the paper",
-			"The office plant looked unwell, so I had to pee in the pot.",
+			"My calendar invited itself to a different meeting.",
+			"My printer and the paper are going through a breakup and needed space.",
+			"The office plant looked unwell, so I gave it my coffee.",
 			"My alarm clock gave birth.",
 			"Idk bro",
 			"My Tesla was rizzing me up",
-			"I was talking to my AI girfriend",
+			"I was talking to my AI girlfriend",
 			"I don't get paid enough.",
-			"I was making out with 3 lesbians",
-			"Hot Japanese guy."
-
+			"The cake had my name on it. Spiritually.",
+			"I was practicing my villain laugh for the next meeting."
 		]
 	},
 	{
-		keywords: ["date", "tinder", "babe", "crush", "romantic", "anniversary"],
+		keywords: ["date", "tinder", "babe", "crush", "romantic", "anniversary", "dinner", "formal"],
 		excuses: [
 			"I was rizzing up my mirror and accidentally scheduled a date",
-			"My imaginary boyfrined had a scheduling conflict, and I refuse to make this kind of decision alone.",
+			"My imaginary boyfriend had a scheduling conflict, and I refuse to make this kind of decision alone.",
 			"Yeah you might be cooked ngl",
-			"No no no no NO NO NO DON'T DO THAT"
+			"No no no no NO NO NO DON'T DO THAT",
+			"It's called fashion, look it up.",
+			"My left shoe is a rescue animal and it squeaks when it's scared."
 		]
 	},
 	{
-		keywords: ["party", "drinks", "hangout", "hang", "friends", "club"],
+		keywords: ["party", "drinks", "hangout", "hang", "friends", "club", "chat", "towel", "way"],
 		excuses: [
 			"Water.",
-			"I got drunk and made out with my cousin",
-			"My social battery needs a update."
+			"My social battery needs an update.",
+			"I am on the way. Spiritually.",
+			"My towel is my outfit now. It's a statement.",
+			"I was stuck in a loading screen IRL.",
+			"I left on read by accident, then on purpose."
 		]
 	},
 	{
 		keywords: ["mom", "mom's", "mother", "dad", "dad's", "father", "family", "birthday", "parents"],
 		excuses: [
-			"I am pregnant",
-			"I was focused on my gender swap surgery.",
 			"I got assigned to supervise the dessert table",
-			"Look we've all been there"
+			"Look we've all been there",
+			"Your present is so big it's still being delivered. By a snail.",
+			"I wrote you a song but my voice is shy.",
+			"I thought birthdays were yearly subscriptions and mine expired."
 		]
 	},
 	{
-		keywords: ["school", "scools", "class", "teacher", "homework", "exam", "college", "lecture"],
+		keywords: ["school", "schools", "class", "teacher", "homework", "exam", "college", "lecture", "reply", "replied"],
 		excuses: [
 			"My dog ate my homework",
 			"My sister ate my homework.",
-			"I made out with my homework",
-			"I've been doing some self reflecting and I think that I hate myself",
-			"I do not get paid enough"
+			"I used my homework as a napkin. It was a very messy sandwich.",
+			"My Wi-Fi only works on weekends.",
+			"I do not get paid enough",
+			"I was doing research. On the couch. With my eyes closed."
 		]
 	},
 	{
-		keywords: ["move", "moving", "boxes", "apartment", "house", "neighbor"],
+		keywords: ["move", "moving", "boxes", "apartment", "house", "neighbor", "neighborhood", "gnome", "committee", "treasurer", "finances"],
 		excuses: [
 			"Yh bro",
-			"I was arguing with my mirror, he was pretty hot though",
+			"I was arguing with my mirror and losing.",
 			"I found one more box, and it appears to contain a kazoo.",
-			"There was a cockroach in the box of hot anime guys",
-			"I do not get paid enough x 10"
+			"There was a cockroach in the box of anime figures",
+			"I do not get paid enough x 10",
+			"The gnome has a better credit score than me, honestly."
 		]
 	},
 	{
-		keywords: ["doctor", "dentist", "appointment", "health", "clinic"],
+		keywords: ["doctor", "dentist", "appointment", "health", "clinic", "floss"],
 		excuses: [
-			"I had to kiss my houseplant",
-			"My golden fish drowned.",
-			"I accidentally made a dramatic monologue with my lesbian daughter"
+			"I had to kiss my houseplant goodnight",
+			"My goldfish drowned.",
+			"I floss emotionally.",
+			"My teeth are on a self-care retreat.",
+			"I accidentally made a dramatic monologue in the waiting room."
 		]
 	},
 	{
-		keywords: ["travel", "flight", "airport", "train", "bus", "trip", "vacation"],
+		keywords: ["travel", "flight", "airport", "train", "bus", "trip", "vacation", "door", "revolving"],
 		excuses: [
-			"My suitcase is gay",
 			"I followed the airport signs with complete confidence and arrived at a very convincing storage closet.",
 			"I was hungry",
-			"I suitcase is going to Miami without me :("
+			"My suitcase is going to Miami without me :(",
+			"The door started it.",
+			"I was speedrunning the revolving door. New world record."
 		]
 	},
 	{
-		keywords: ["dog", "cat", "pet", "vet", "puppy", "kitten"],
+		keywords: ["dog", "cat", "pet", "vet", "puppy", "kitten", "parrot"],
 		excuses: [
 			"My cat has hidden the keys again and is insisting that this is a recreational activity.",
-			"The dog turned out to be gay",
-			"My pet sitter sent me a photo of a monkey and called me gay"
+			"The parrot started the argument, I just finished it.",
+			"My pet sitter sent me a photo of a monkey and I had to investigate.",
+			"The dog filed a complaint about me."
+		]
+	},
+	{
+		keywords: ["phone", "fridge", "milk", "backpack", "checkout", "machine"],
+		excuses: [
+			"My phone was overheating, so I gave it a little vacation.",
+			"The milk wanted to see the world.",
+			"The self-checkout said 'unexpected item in bagging area' and that item was me.",
+			"I was teaching the machine some manners."
 		]
 	},
 	{
@@ -153,28 +182,27 @@ const BOT_EXCUSE_LIBRARY = [
 			"I saw a pigeon",
 			"Wow that's crazy",
 			"Do you even need an excuse for that? I do it all the time.",
-			"Mistakes in the dark make children",
 			"I do NOT get paid enough",
 			"Once upon a time, in a magical world far away... Okay my imagination ran out",
 			"I need an eye surgery after that one ngl",
 			"BUDDY YEAH OH NAAHHHH",
-			"My lesbian friends were making out and I decided to join them",
-			"My gay friends were gay",
-			"I was feeling gay",
-			"My gay friends were making out and I wanted to join",
 			"Hurhurhurhurhur",
 			"I was asking girls for their LinkedIn",
-			"I dropped my soap and had to think about my life for 40 minutes",
 			"I was downloading GTA7",
-			"I was trying to remember Victoria's Secret",
 			"No hablo English bro sorry",
-			"Wait what did you say? I was gay",
+			"Wait what did you say? I was busy",
 			"Blub blub blub I am a fish",
 			"I had to go wash my goldfish",
 			"A mosquito bit me so I bit him back",
 			"My mom said I'm too handsome for that",
-			"A seagull stole my virginity",
-			"I was busy barking at stray dogs to assert dominance"
+			"A seagull stole my sandwich and my dignity",
+			"I was busy barking at stray dogs to assert dominance",
+			"My horoscope said not to.",
+			"I was in the shower having an argument I won 3 years ago.",
+			"My brain has too many tabs open.",
+			"I blame the government.",
+			"It was like that when I got here.",
+			"Mercury is in retrograde, so legally it's not my fault."
 		]
 	}
 ];
@@ -209,7 +237,10 @@ let hostPeerId = "";
 let roomCode = "";
 let inviteRoomCode = "";
 let nickname = "";
-let selectedAvatar = randomItem(AVATARS);
+let charactersUnlocked = readStoredValue(AD_UNLOCK_STORAGE_KEY) === "yes";
+let selectedAvatar = charactersUnlocked && ALL_AVATARS.includes(readStoredValue(CHARACTER_STORAGE_KEY))
+	? readStoredValue(CHARACTER_STORAGE_KEY)
+	: randomItem(AVATARS);
 let isHost = false;
 let currentView = "home";
 let roomReturnView = "mode";
@@ -227,6 +258,8 @@ let cardReadyAt = 0;
 let cardReadyTimeout = null;
 let cardStepTimeout = null;
 let botStorytellerTimeout = null;
+let adBreakTimeout = null;
+let shownAdBreakKey = "";
 let leaderboardKey = "";
 let leaderboardTimeouts = [];
 let podiumTimeouts = [];
@@ -344,6 +377,10 @@ function createGameState() {
 		cardResults: {},
 		roundStartScores: {},
 		skippedRound: false,
+		adSlot: "start",
+		adBreakNext: null,
+		adWaiting: [],
+		adBreakId: 0,
 		notice: "",
 		deadline: null,
 		secondsLeft: null
@@ -404,19 +441,40 @@ function cleanText(value, limit) {
 		.slice(0, limit);
 }
 
+// Everything a player types goes through the swear filter (filter.js) before other players see it.
+function cleanPlayerText(value, limit) {
+	return cleanText(filterProfanity(cleanText(value, limit)), limit);
+}
+
 function getNickname() {
-	return cleanText(nicknameInput.value, 18) || nickname || randomItem(RANDOM_PLAYER_NAMES);
+	return cleanPlayerText(nicknameInput.value, 18) || nickname || randomItem(RANDOM_PLAYER_NAMES);
 }
 
 function continueToMode() {
-	nickname = cleanText(nicknameInput.value, 18) || randomItem(RANDOM_PLAYER_NAMES);
+	nickname = cleanPlayerText(nicknameInput.value, 18) || randomItem(RANDOM_PLAYER_NAMES);
 	nicknameInput.value = nickname;
 	$("#player-summary").textContent = `${selectedAvatar} ${nickname}`;
 	showView("mode");
 }
 
-function randomizePlayerAvatar() {
-	selectedAvatar = randomItem(AVATARS.filter((avatar) => avatar !== selectedAvatar));
+function readStoredValue(key) {
+	try {
+		return window.localStorage.getItem(key);
+	} catch (error) {
+		return null;
+	}
+}
+
+function storeValue(key, value) {
+	try {
+		window.localStorage.setItem(key, value);
+	} catch (error) {
+		console.warn("Could not save to this browser:", error);
+	}
+}
+
+function setPlayerAvatar(avatar) {
+	selectedAvatar = avatar;
 	playerAvatar.textContent = selectedAvatar;
 	playerAvatar.setAttribute("aria-label", `Your character: ${selectedAvatar}`);
 	randomizeAvatarButton.classList.remove("is-shuffling");
@@ -424,6 +482,54 @@ function randomizePlayerAvatar() {
 	randomizeAvatarButton.classList.add("is-shuffling");
 	playerAvatar.classList.remove("avatar-changing");
 	window.requestAnimationFrame(() => playerAvatar.classList.add("avatar-changing"));
+}
+
+function updateCharacterButton() {
+	randomizeAvatarButton.querySelector("span").textContent = charactersUnlocked ? "✎" : "🔒";
+	const label = charactersUnlocked ? "Choose your character" : "Unlock all characters";
+	randomizeAvatarButton.setAttribute("aria-label", label);
+	randomizeAvatarButton.title = label;
+}
+
+function openCharacterDialog() {
+	$("#character-unlock").hidden = charactersUnlocked;
+	$("#character-picker").hidden = !charactersUnlocked;
+	if (charactersUnlocked) renderCharacterGrid();
+	$("#character-dialog").showModal();
+}
+
+function renderCharacterGrid() {
+	const grid = $("#character-grid");
+	grid.replaceChildren(...ALL_AVATARS.map((avatar) => {
+		const option = document.createElement("button");
+		option.type = "button";
+		option.className = "character-option";
+		option.textContent = avatar;
+		option.setAttribute("aria-pressed", String(avatar === selectedAvatar));
+		option.addEventListener("click", () => {
+			setPlayerAvatar(avatar);
+			storeValue(CHARACTER_STORAGE_KEY, avatar);
+			$("#character-dialog").close();
+		});
+		return option;
+	}));
+}
+
+async function unlockCharacters() {
+	const button = $("#character-watch-ad-button");
+	button.disabled = true;
+	$("#character-dialog").close();
+	const rewarded = await showRewardedAd("unlock-characters");
+	button.disabled = false;
+	if (!rewarded) {
+		showToast("No worries! You can unlock them any time.");
+		return;
+	}
+	charactersUnlocked = true;
+	storeValue(AD_UNLOCK_STORAGE_KEY, "yes");
+	trackEvent("characters-unlocked");
+	updateCharacterButton();
+	openCharacterDialog();
 }
 
 function activePlayerIds() {
@@ -760,8 +866,8 @@ function acceptGuest(connection, submittedName, submittedAvatar) {
 	const occupiedOrders = new Set(activeRoomPlayers().map((player) => player.order));
 	game.players[id] = {
 		id,
-		name: cleanText(submittedName, 18) || "Mystery Guest",
-		avatar: previous ? previous.avatar : AVATARS.includes(submittedAvatar) ? submittedAvatar : randomItem(AVATARS),
+		name: cleanPlayerText(submittedName, 18) || "Mystery Guest",
+		avatar: previous ? previous.avatar : ALL_AVATARS.includes(submittedAvatar) ? submittedAvatar : randomItem(AVATARS),
 		score: previous ? previous.score : 0,
 		connected: true,
 		host: false,
@@ -887,6 +993,9 @@ function makeSnapshot(recipientId) {
 		votesIn: card ? voters.filter((id) => game.cardVotes[card.id]?.[id]).length : 0,
 		votesExpected: voters.length,
 		skippedRound: game.skippedRound,
+		adBreakId: game.adBreakId,
+		adBreakNext: game.phase === "adBreak" ? game.adBreakNext : null,
+		adWaitingCount: game.phase === "adBreak" ? game.adWaiting.length : 0,
 		notice: game.notice,
 		secondsLeft: game.secondsLeft
 	};
@@ -922,7 +1031,7 @@ function isIntegerBetween(value, min, max) {
 }
 
 function normalizeSnapshot(snapshot) {
-	const phases = ["lobby", "prompt", "writing", "table", "roundEnd", "final"];
+	const phases = ["lobby", "adBreak", "prompt", "writing", "table", "roundEnd", "final"];
 	if (!isRecord(snapshot) || !phases.includes(snapshot.phase)) throw new Error("Invalid phase.");
 	if (!GAME_MODES.includes(snapshot.mode)) throw new Error("Invalid game mode.");
 	if (!isIntegerBetween(snapshot.totalRounds, 1, MAX_ROUNDS)) throw new Error("Invalid round limit.");
@@ -991,6 +1100,9 @@ function normalizeSnapshot(snapshot) {
 		(snapshot.myCardVote !== null && !VOTE_TYPES.includes(snapshot.myCardVote))) {
 		throw new Error("Invalid game status.");
 	}
+	if (![null, "round", "final"].includes(snapshot.adBreakNext) || !isIntegerBetween(snapshot.adBreakId, 0, 1000000) || !isIntegerBetween(snapshot.adWaitingCount, 0, MAX_PLAYERS)) {
+		throw new Error("Invalid ad break.");
+	}
 	if (snapshot.secondsLeft !== null && !isIntegerBetween(snapshot.secondsLeft, 0, MAX_PHASE_SECONDS)) {
 		throw new Error("Invalid timer.");
 	}
@@ -1016,6 +1128,9 @@ function normalizeSnapshot(snapshot) {
 		votesIn: snapshot.votesIn,
 		votesExpected: snapshot.votesExpected,
 		skippedRound: snapshot.skippedRound,
+		adBreakId: snapshot.adBreakId,
+		adBreakNext: snapshot.adBreakNext,
+		adWaitingCount: snapshot.adWaitingCount,
 		notice: boundedString(snapshot.notice, 180, "status message"),
 		secondsLeft: snapshot.secondsLeft,
 		deadline: null
@@ -1216,6 +1331,7 @@ function renderGame() {
 		resetTable();
 		inputPhaseKey = "";
 		leaderboardKey = "";
+		shownAdBreakKey = "";
 		setCardInput($("#situation-input"), "");
 		setCardInput($("#excuse-input"), "");
 		showView("lobby");
@@ -1238,7 +1354,7 @@ function renderGame() {
 	gameView.dataset.phase = state.phase;
 	backNavigation.hidden = isFinal;
 	backButton.hidden = isFinal;
-	$("#round-timer-bar").hidden = state.phase === "roundEnd" || isFinal;
+	$("#round-timer-bar").hidden = state.phase === "roundEnd" || state.phase === "adBreak" || isFinal;
 	$("#round-label").textContent = `Round ${state.round}/${state.totalRounds}`;
 	renderTimer(state.secondsLeft);
 	showNoticeToast(state.notice);
@@ -1248,6 +1364,7 @@ function renderGame() {
 		"writing-stage": state.phase === "writing",
 		"table-stage": state.phase === "table",
 		"leaderboard-stage": state.phase === "roundEnd",
+		"ad-break-stage": state.phase === "adBreak",
 		"podium-stage": isFinal
 	};
 	for (const [id, visible] of Object.entries(stages)) {
@@ -1261,7 +1378,23 @@ function renderGame() {
 	if (state.phase === "table") renderTableStage(state);
 	if (state.phase === "roundEnd") renderLeaderboardStage(state);
 	if (isFinal) renderFinalPodium(state);
+	if (state.phase === "adBreak") renderAdBreakStage(state);
 	renderReactionDock(state);
+}
+
+/* ---------- Ad break ---------- */
+
+// Every player watches their own ad, then tells the host they're ready.
+function renderAdBreakStage(state) {
+	const waiting = state.adWaitingCount;
+	$("#ad-break-hint").textContent = waiting > 0
+		? `Waiting for ${waiting} player${waiting === 1 ? "" : "s"}…`
+		: "Here we go!";
+	const key = String(state.adBreakId);
+	if (shownAdBreakKey === key) return;
+	shownAdBreakKey = key;
+	const placement = state.adBreakNext === "final" ? "podium" : "start";
+	showBreakAd(placement).then(() => sendAction("adDone", { id: state.adBreakId }));
 }
 
 /* ---------- Cards you write on ---------- */
@@ -1756,8 +1889,10 @@ function clearHostTimers() {
 	stopCountdown();
 	window.clearTimeout(cardStepTimeout);
 	window.clearTimeout(botStorytellerTimeout);
+	window.clearTimeout(adBreakTimeout);
 	cardStepTimeout = null;
 	botStorytellerTimeout = null;
+	adBreakTimeout = null;
 }
 
 function drawScenario() {
@@ -1799,7 +1934,37 @@ function startGame() {
 		game.storytellerQueue = [];
 	}
 	game.round = 1;
-	startRound();
+	game.adSlot = randomItem(AD_SLOTS);
+	trackEvent("match-start", { ad: game.adSlot, mode: game.mode });
+	if (game.adSlot === "start") startAdBreak("round");
+	else startRound();
+}
+
+// Pauses the match while every human player watches one ad, then continues with `next` ("round" or "final").
+function startAdBreak(next) {
+	clearHostTimers();
+	game.phase = "adBreak";
+	game.adBreakNext = next;
+	game.adBreakId += 1;
+	game.adWaiting = activePlayerIds().filter((id) => !game.players[id].isBot);
+	game.notice = "";
+	adBreakTimeout = window.setTimeout(endAdBreak, AD_BREAK_MAX_MS);
+	broadcastState();
+}
+
+function markAdDone(playerId, breakId) {
+	if (game.phase !== "adBreak" || breakId !== game.adBreakId) return;
+	game.adWaiting = game.adWaiting.filter((id) => id !== playerId);
+	if (game.adWaiting.length === 0) endAdBreak();
+	else broadcastState();
+}
+
+function endAdBreak() {
+	if (game.phase !== "adBreak") return;
+	clearHostTimers();
+	game.adWaiting = [];
+	if (game.adBreakNext === "final") showFinalResults();
+	else startRound();
 }
 
 function startRound() {
@@ -1837,7 +2002,7 @@ function startRound() {
 function startPromptTimer() {
 	startCountdown(game.promptSeconds, () => {
 		if (game.phase !== "prompt" || !game.storytellerId) return;
-		const draft = cleanText(game.drafts[game.storytellerId]?.prompt, SITUATION_MAX_LENGTH);
+		const draft = cleanPlayerText(game.drafts[game.storytellerId]?.prompt, SITUATION_MAX_LENGTH);
 		if (draft) submitPrompt(game.storytellerId, draft);
 		else skipRound();
 	});
@@ -1845,7 +2010,7 @@ function startPromptTimer() {
 
 function submitPrompt(playerId, prompt) {
 	if (game.phase !== "prompt" || playerId !== game.storytellerId) return;
-	const cleaned = cleanText(prompt, SITUATION_MAX_LENGTH);
+	const cleaned = cleanPlayerText(prompt, SITUATION_MAX_LENGTH);
 	if (!cleaned) return;
 	clearHostTimers();
 	game.prompt = cleaned;
@@ -1875,9 +2040,12 @@ function beginWriting() {
 
 function createBotExcuse(prompt, usedExcuses) {
 	const promptWords = new Set(prompt.toLowerCase().match(/[a-z']+/g) || []);
-	const group = BOT_EXCUSE_LIBRARY.find((entry) =>
+	const generalGroup = BOT_EXCUSE_LIBRARY[BOT_EXCUSE_LIBRARY.length - 1];
+	const matchingGroup = BOT_EXCUSE_LIBRARY.find((entry) =>
 		entry.keywords.some((keyword) => promptWords.has(keyword))
-	) || BOT_EXCUSE_LIBRARY[BOT_EXCUSE_LIBRARY.length - 1];
+	);
+	// Mostly answer on topic, sometimes with a general excuse so the bots don't feel predictable.
+	const group = matchingGroup && Math.random() < 0.6 ? matchingGroup : generalGroup;
 	let availableExcuses = group.excuses.filter((excuse) => !usedExcuses.has(excuse));
 	if (availableExcuses.length === 0) {
 		availableExcuses = [...new Set(BOT_EXCUSE_LIBRARY.flatMap((entry) => entry.excuses))]
@@ -1908,7 +2076,7 @@ function allWritersSubmitted() {
 function submitExcuse(playerId, text) {
 	if (game.phase !== "writing" || playerId === game.storytellerId || !game.players[playerId]?.connected) return;
 	if (game.submissions.some((submission) => submission.authorId === playerId)) return;
-	const cleaned = cleanText(text, EXCUSE_MAX_LENGTH);
+	const cleaned = cleanPlayerText(text, EXCUSE_MAX_LENGTH);
 	if (!cleaned) return;
 	delete game.drafts[playerId];
 	game.submissions.push({ id: makeId(), authorId: playerId, text: cleaned });
@@ -1922,7 +2090,7 @@ function finishWritingPhase() {
 	for (const playerId of activePlayerIds()) {
 		if (playerId === game.storytellerId ||
 			game.submissions.some((submission) => submission.authorId === playerId)) continue;
-		const cleaned = cleanText(game.drafts[playerId]?.excuse, EXCUSE_MAX_LENGTH);
+		const cleaned = cleanPlayerText(game.drafts[playerId]?.excuse, EXCUSE_MAX_LENGTH);
 		if (!cleaned) continue;
 		game.submissions.push({ id: makeId(), authorId: playerId, text: cleaned });
 	}
@@ -2027,6 +2195,16 @@ function goToLeaderboard() {
 function finishMatch() {
 	clearHostTimers();
 	game.round = Math.min(game.round, game.totalRounds);
+	trackEvent("match-finish", { ad: game.adSlot, mode: game.mode });
+	if (game.adSlot === "podium") {
+		startAdBreak("final");
+		return;
+	}
+	showFinalResults();
+}
+
+function showFinalResults() {
+	clearHostTimers();
 	game.phase = "final";
 	game.notice = "";
 	broadcastState();
@@ -2035,6 +2213,7 @@ function finishMatch() {
 function advanceMatch() {
 	if (!isHost) return;
 	if (game.phase === "final") {
+		trackEvent("play-again", { ad: game.adSlot, mode: game.mode });
 		game.phase = "lobby";
 		startGame();
 		if (game.phase === "lobby") broadcastState();
@@ -2068,6 +2247,9 @@ function handleHostAction(playerId, action, payload) {
 			break;
 		case "vote":
 			if (game.phase === "table") recordVote(playerId, payload.vote);
+			break;
+		case "adDone":
+			markAdDone(playerId, payload.id);
 			break;
 		case "react": {
 			if (!REACTION_EMOJIS.includes(payload.emoji) || game.phase === "lobby") return;
@@ -2143,6 +2325,11 @@ function handlePlayerDisconnect(id) {
 			game.notice = notice;
 			broadcastState();
 		}
+		return;
+	}
+
+	if (game.phase === "adBreak") {
+		markAdDone(id, game.adBreakId);
 		return;
 	}
 
@@ -2442,25 +2629,6 @@ function submitCardForm(textarea, action, payloadKey, emptyMessage, limit) {
 	sendAction(action, { [payloadKey]: text });
 }
 
-function setupCardTilt(card) {
-	if (!window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
-	card.addEventListener("pointermove", (event) => {
-		if (prefersReducedMotion()) return;
-		const rect = card.getBoundingClientRect();
-		const x = (event.clientX - rect.left) / rect.width - 0.5;
-		const y = (event.clientY - rect.top) / rect.height - 0.5;
-		card.classList.add("is-hovered");
-		card.style.setProperty("--tilt-x", `${(-y * 8).toFixed(2)}deg`);
-		card.style.setProperty("--tilt-y", `${(x * 10).toFixed(2)}deg`);
-		card.style.setProperty("--mx", `${Math.round((x + 0.5) * 100)}%`);
-		card.style.setProperty("--my", `${Math.round((y + 0.5) * 100)}%`);
-	});
-	card.addEventListener("pointerleave", () => {
-		card.classList.remove("is-hovered");
-		for (const name of ["--tilt-x", "--tilt-y", "--mx", "--my"]) card.style.removeProperty(name);
-	});
-}
-
 playerAvatar.textContent = selectedAvatar;
 initializeAmbientDots();
 playerAvatar.addEventListener("animationend", (event) => {
@@ -2486,7 +2654,11 @@ $("#nickname").addEventListener("keydown", (event) => {
 		continueToMode();
 	}
 });
-$("#randomize-avatar-button").addEventListener("click", randomizePlayerAvatar);
+$("#randomize-avatar-button").addEventListener("click", openCharacterDialog);
+$("#character-watch-ad-button").addEventListener("click", unlockCharacters);
+$("#character-later-button").addEventListener("click", () => $("#character-dialog").close());
+$("#character-close-button").addEventListener("click", () => $("#character-dialog").close());
+updateCharacterButton();
 backButton.addEventListener("click", navigateBack);
 $("#host-button").addEventListener("click", () => showView("host-mode"));
 $("#storyteller-mode-button").addEventListener("click", () => setupHost("storyteller"));
@@ -2565,7 +2737,6 @@ for (const [textarea, kind] of [[situationInput, "prompt"], [excuseInput, "excus
 		else $("#submit-excuse-button").click();
 	});
 }
-document.querySelectorAll(".play-card.is-writable").forEach(setupCardTilt);
 document.querySelectorAll(".vote-button").forEach((button) => {
 	button.addEventListener("click", () => castVote(button.dataset.vote));
 });

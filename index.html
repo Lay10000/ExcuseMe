@@ -14,6 +14,8 @@
 	<script src="loading.js"></script>
 	<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" integrity="sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR" crossorigin="anonymous" defer></script>
 	<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js" integrity="sha384-3zSEDfvllQohrq0PHL1fOXJuC/jSOO34H46t6UQfobFOmxE5BpjjaIJY5F2/bMnU" crossorigin="anonymous" defer></script>
+	<script src="filter.js" defer></script>
+	<script src="ads.js" defer></script>
 	<script src="main.js" defer></script>
 </head>
 <body>
@@ -62,16 +64,16 @@
 			</nav>
 
 			<section id="home-view" class="card view">
-				<p class="age-rating-banner"><span class="age-rating-value">16+</span><span class="age-rating-label">AGE RATING</span></p>
 				<div class="player-picker">
 					<div class="avatar-choice">
 						<div id="player-avatar" class="player-character" role="img" aria-label="Your character"></div>
-						<button id="randomize-avatar-button" class="shuffle-button" type="button" aria-label="Choose another random character" title="Choose another character"><span aria-hidden="true">↻</span></button>
+						<button id="randomize-avatar-button" class="shuffle-button" type="button" aria-label="Unlock all characters" title="Unlock all characters"><span aria-hidden="true">🔒</span></button>
 					</div>
 					<label class="sr-only" for="nickname">Your name (leave blank for a random name)</label>
 					<input id="nickname" class="player-name-input" maxlength="18" autocomplete="nickname" placeholder="Your name (optional)">
 					<button id="play-button" class="button play-button" type="button">Play</button>
 					<p class="play-disclaimer">This game is purely satirical. Nothing here should be taken seriously.</p>
+					<p class="legal-links"><a href="privacy.html">Privacy</a> · <a href="legal.html">Legal notice</a></p>
 				</div>
 			</section>
 
@@ -300,6 +302,13 @@
 					<p id="advance-hint" class="stage-hint" hidden></p>
 				</section>
 
+				<section id="ad-break-stage" class="game-stage ad-break-stage" hidden>
+					<div class="ad-break-mark" aria-hidden="true">📺</div>
+					<h2 class="ad-break-title">Quick ad break</h2>
+					<p class="ad-break-text">Ads keep Excuse Me! free. The game continues right after.</p>
+					<p id="ad-break-hint" class="stage-hint" aria-live="polite"></p>
+				</section>
+
 				<section id="podium-stage" class="game-stage podium-screen" aria-labelledby="podium-title" hidden>
 					<div id="podium-confetti" class="podium-confetti" aria-hidden="true"></div>
 					<h2 id="podium-title" class="podium-title" aria-live="polite">Final results</h2>
@@ -330,6 +339,22 @@
 				<button id="cancel-quit-button" class="button ghost" type="button" autofocus>No, stay</button>
 				<button id="confirm-quit-button" class="button quit-confirm" type="button">Yes, quit</button>
 			</div>
+		</div>
+	</dialog>
+	<dialog id="character-dialog" class="invite-dialog motion-dialog" aria-labelledby="character-dialog-title">
+		<div id="character-unlock" class="motion-dialog-content">
+			<div class="character-preview" aria-hidden="true">🦖 👽 🦩 🤖 🥸</div>
+			<h2 id="character-dialog-title">Unlock all characters</h2>
+			<p>Watch one short ad to choose from all 28 characters. They stay unlocked on this device.</p>
+			<div class="motion-dialog-actions">
+				<button id="character-watch-ad-button" class="button play-button" type="button">Watch ad to unlock</button>
+				<button id="character-later-button" class="button ghost" type="button">Not now</button>
+			</div>
+		</div>
+		<div id="character-picker" class="motion-dialog-content" hidden>
+			<h2>Choose your character</h2>
+			<div id="character-grid" class="character-grid"></div>
+			<button id="character-close-button" class="button ghost" type="button">Close</button>
 		</div>
 	</dialog>
 	<dialog id="motion-dialog" class="invite-dialog motion-dialog" aria-labelledby="motion-dialog-title">

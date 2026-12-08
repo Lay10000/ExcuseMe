@@ -1,0 +1,9 @@
+/* Shared look for the legal pages (privacy policy, legal notice). These pages may scroll: they are documents, not game screens. */
+.legal-page { position: relative; z-index: 1; width: min(100%, 720px); margin: 10px auto 30px; padding: 28px clamp(18px, 5vw, 42px); border: var(--outline-width) solid var(--ink); border-radius: 22px; background: var(--paper); box-shadow: 5px 6px 0 var(--ink); line-height: 1.6; }
+.legal-page h1 { margin: 0 0 6px; font-size: clamp(1.7rem, 5vw, 2.3rem); letter-spacing: -0.03em; }
+.legal-page h2 { margin: 26px 0 6px; font-size: 1.1rem; }
+.legal-page p, .legal-page li { font-size: 0.95rem; }
+.legal-page .legal-updated { margin: 0 0 18px; color: var(--muted); font-size: 0.8rem; font-weight: 700; }
+.legal-page .placeholder { padding: 0 4px; border-radius: 4px; background: #ffd6cc; font-weight: 800; }
+.legal-back { display: inline-block; margin-bottom: 18px; color: var(--ink); font-weight: 900; text-decoration: none; }
+.legal-back:hover { text-decoration: underline; }
