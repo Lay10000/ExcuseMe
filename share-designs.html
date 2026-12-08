@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Share picture designs — Excuse Me!</title>
+	<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+	<link rel="stylesheet" href="styles.css">
+	<style>
+		body { padding: 24px; }
+		.preview-wrap { position: relative; z-index: 1; max-width: 1200px; margin: 0 auto; }
+		h1 { margin: 0 0 4px; }
+		.intro { margin: 0 0 24px; font-weight: 600; }
+		.design-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 22px; margin-bottom: 34px; }
+		figure { margin: 0; padding: 14px; border: 3px solid var(--ink); border-radius: 18px; background: var(--paper); box-shadow: 4px 5px 0 var(--ink); }
+		figure img { display: block; width: 100%; border-radius: 10px; box-shadow: 0 6px 16px rgb(10 18 36 / 25%); }
+		figcaption { margin-top: 10px; font-size: 0.92rem; }
+		figcaption strong { font-size: 1.05rem; }
+		h2 { margin: 0 0 12px; }
+	</style>
+</head>
+<body>
+	<div class="preview-wrap">
+		<h1>Share picture designs</h1>
+		<p class="intro">At the end of a match, every player can share the best excuse as a picture. Pick your favourite. Each design is shown with a short and a long excuse.</p>
+		<h2>Short excuse</h2>
+		<div id="row-short" class="design-row"></div>
+		<h2>Long excuse</h2>
+		<div id="row-long" class="design-row"></div>
+	</div>
+	<script src="share-image.js"></script>
+	<script>
+		const captions = {
+			story: ["A · Story", "9:16 for Instagram, TikTok and WhatsApp status. Looks like the game's table."],
+			square: ["B · Two cards", "1:1 for chats and posts. Situation card and excuse card side by side."],
+			chat: ["C · Chat", "4:5. The situation as a text message and the excuse as the reply."],
+			award: ["D · Award", "4:5. Dark trophy style like the podium screen."]
+		};
+		const samples = {
+			"row-short": { situation: "I told my dentist I floss daily and now they want to see my technique.", excuse: "I floss emotionally.", up: 4, meh: 1, down: 0, url: "playexcuseme.com" },
+			"row-long": { situation: "I accidentally sent my boss a voice note of me practicing my villain laugh.", excuse: "That wasn't me, that was my evil twin. He's been using my phone for weeks and honestly I'm also very concerned.", up: 2, meh: 1, down: 3, url: "playexcuseme.com" }
+		};
+		// ?design=story&sample=long renders one picture at full size (used to export PNG previews).
+		const query = new URLSearchParams(location.search);
+		if (query.get("design")) {
+			document.body.innerHTML = "";
+			document.body.style.cssText = "margin:0;padding:0;background:none";
+			renderShareImage(query.get("design"), samples[query.get("sample") === "long" ? "row-long" : "row-short"]).then((canvas) => document.body.append(canvas));
+		} else (async () => {
+			for (const [rowId, data] of Object.entries(samples)) {
+				for (const name of Object.keys(SHARE_DESIGNS)) {
+					const canvas = await renderShareImage(name, data);
+					const figure = document.createElement("figure");
+					const image = document.createElement("img");
+					image.src = canvas.toDataURL("image/png");
+					image.alt = `${captions[name][0]} share picture`;
+					const caption = document.createElement("figcaption");
+					caption.innerHTML = `<strong>${captions[name][0]}</strong><br>${captions[name][1]}`;
+					figure.append(image, caption);
+					document.getElementById(rowId).append(figure);
+				}
+			}
+		})();
+	</script>
+</body>
+</html>

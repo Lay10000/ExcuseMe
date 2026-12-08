@@ -377,6 +377,7 @@ function createGameState() {
 		cardResults: {},
 		roundStartScores: {},
 		skippedRound: false,
+		bestExcuse: null,
 		adSlot: "start",
 		adBreakNext: null,
 		adWaiting: [],
@@ -551,6 +552,11 @@ function currentPlayerCount() {
 
 function currentHumanCount() {
 	return activePlayerIds().length;
+}
+
+// A match needs at least two players, and they can be bots: you can play alone against bots.
+function hasEnoughPlayers() {
+	return currentHumanCount() >= 1 && currentPlayerCount() >= 2;
 }
 
 function randomRoomCode() {
@@ -993,6 +999,9 @@ function makeSnapshot(recipientId) {
 		votesIn: card ? voters.filter((id) => game.cardVotes[card.id]?.[id]).length : 0,
 		votesExpected: voters.length,
 		skippedRound: game.skippedRound,
+		bestExcuse: game.phase === "final" && game.bestExcuse
+			? { situation: game.bestExcuse.situation, excuse: game.bestExcuse.excuse, up: game.bestExcuse.up, meh: game.bestExcuse.meh, down: game.bestExcuse.down }
+			: null,
 		adBreakId: game.adBreakId,
 		adBreakNext: game.phase === "adBreak" ? game.adBreakNext : null,
 		adWaitingCount: game.phase === "adBreak" ? game.adWaiting.length : 0,
@@ -1100,6 +1109,16 @@ function normalizeSnapshot(snapshot) {
 		(snapshot.myCardVote !== null && !VOTE_TYPES.includes(snapshot.myCardVote))) {
 		throw new Error("Invalid game status.");
 	}
+	let bestExcuse = null;
+	if (snapshot.bestExcuse !== null) {
+		const best = snapshot.bestExcuse;
+		if (!isRecord(best) || !VOTE_TYPES.every((type) => isIntegerBetween(best[type], 0, MAX_PLAYERS))) throw new Error("Invalid best excuse.");
+		bestExcuse = {
+			situation: boundedString(best.situation, SITUATION_MAX_LENGTH, "best situation"),
+			excuse: boundedString(best.excuse, EXCUSE_MAX_LENGTH, "best excuse", false),
+			up: best.up, meh: best.meh, down: best.down
+		};
+	}
 	if (![null, "round", "final"].includes(snapshot.adBreakNext) || !isIntegerBetween(snapshot.adBreakId, 0, 1000000) || !isIntegerBetween(snapshot.adWaitingCount, 0, MAX_PLAYERS)) {
 		throw new Error("Invalid ad break.");
 	}
@@ -1128,6 +1147,7 @@ function normalizeSnapshot(snapshot) {
 		votesIn: snapshot.votesIn,
 		votesExpected: snapshot.votesExpected,
 		skippedRound: snapshot.skippedRound,
+		bestExcuse,
 		adBreakId: snapshot.adBreakId,
 		adBreakNext: snapshot.adBreakNext,
 		adWaitingCount: snapshot.adWaitingCount,
@@ -1300,13 +1320,13 @@ function renderLobby() {
 	$("#bot-settings-hint").textContent = isHost
 		? `${bots.length} of ${maxBotCount} possible bots. ${players.length} of ${MAX_PLAYERS} room places used.`
 		: "The host manages bots. Humans and bots share 10 room places.";
-	const canStart = isHost && currentHumanCount() >= 2 && game.phase === "lobby";
+	const canStart = isHost && hasEnoughPlayers() && game.phase === "lobby";
 	$("#start-game-button").disabled = !canStart;
 	const modeLabel = storytellerMode
 		? "Storyteller mode · one round per player"
 		: `Random situations · ${game.totalRounds} ${game.totalRounds === 1 ? "round" : "rounds"}`;
-	$("#lobby-hint").textContent = currentHumanCount() < 2
-		? `${modeLabel}. Waiting for one more human player…`
+	$("#lobby-hint").textContent = !hasEnoughPlayers()
+		? `${modeLabel}. Invite a friend or add a bot to start.`
 		: `${modeLabel} · ${players.length} of ${MAX_PLAYERS} places used.`;
 }
 
@@ -1917,8 +1937,8 @@ function resetRoundState() {
 
 function startGame() {
 	if (!isHost || game.phase !== "lobby") return;
-	if (currentHumanCount() < 2) {
-		showToast("At least two human players are needed.", "error");
+	if (!hasEnoughPlayers()) {
+		showToast("Invite a friend or add a bot to start.", "error");
 		return;
 	}
 	for (const [id, player] of Object.entries(game.players)) {
@@ -1934,6 +1954,7 @@ function startGame() {
 		game.storytellerQueue = [];
 	}
 	game.round = 1;
+	game.bestExcuse = null;
 	game.adSlot = randomItem(AD_SLOTS);
 	trackEvent("match-start", { ad: game.adSlot, mode: game.mode });
 	if (game.adSlot === "start") startAdBreak("round");
@@ -2135,6 +2156,8 @@ function recordVote(playerId, vote) {
 		if (!game.decoyVotes[card.id][playerId]) {
 			game.decoyVotes[card.id][playerId] = vote;
 			broadcastState();
+			// Playing alone with bots: nobody else has to vote on your own card, so don't make you wait.
+			if (expectedCardVoters(card).length === 0) finishCard();
 		}
 		return;
 	}
@@ -2177,9 +2200,18 @@ function finishCard() {
 			? "approved"
 			: "meh";
 	game.cardResults[card.id] = { ...tally, stamp };
+	rememberBestExcuse(card, tally, points);
 	game.cardStage = "stamped";
 	broadcastState();
 	cardStepTimeout = window.setTimeout(slamNextCard, CARD_STAMP_MS);
+}
+
+// The best excuse of the match is shown on the podium so players can share it. The author stays anonymous.
+function rememberBestExcuse(card, tally, points) {
+	const byHuman = !game.players[card.authorId]?.isBot;
+	const best = game.bestExcuse;
+	if (best && (points < best.points || (points === best.points && (best.byHuman || !byHuman)))) return;
+	game.bestExcuse = { situation: game.prompt, excuse: card.text, up: tally.up, meh: tally.meh, down: tally.down, points, byHuman };
 }
 
 function goToLeaderboard() {
@@ -2298,12 +2330,12 @@ function handlePlayerDisconnect(id) {
 		broadcastState();
 		return;
 	}
-	if (currentHumanCount() < 2) {
+	if (!hasEnoughPlayers()) {
 		resetRoundState();
 		game.phase = "lobby";
 		game.round = 1;
 		game.storytellerId = null;
-		game.notice = `${name} left. At least two human players are needed, so you're back in the lobby.`;
+		game.notice = `${name} left, so you're back in the lobby. Invite a friend or add a bot to keep playing.`;
 		broadcastState();
 		return;
 	}
