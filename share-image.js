@@ -164,15 +164,38 @@ function drawPlayCard(ctx, { x, y, w, rotation = 0, kind = "excuse", label, text
 	const dot = isSituation ? "rgb(255 255 255 / 80%)" : "rgb(245 201 40 / 90%)";
 	drawHalftone(ctx, 0, 0, w, h, dot, 0, 0, w * 0.05, w * 0.48);
 	drawHalftone(ctx, 0, 0, w, h, dot, w, h, w * 0.05, w * 0.48);
-	// Soft holo shine.
-	const shine = ctx.createLinearGradient(0, 0, w, h);
-	shine.addColorStop(0.25, "rgb(255 255 255 / 0%)");
-	shine.addColorStop(0.42, isSituation ? "rgb(255 255 255 / 35%)" : "rgb(255 160 220 / 16%)");
-	shine.addColorStop(0.5, isSituation ? "rgb(255 240 170 / 30%)" : "rgb(140 220 255 / 16%)");
-	shine.addColorStop(0.58, isSituation ? "rgb(255 170 70 / 18%)" : "rgb(150 255 200 / 14%)");
-	shine.addColorStop(0.75, "rgb(255 255 255 / 0%)");
-	ctx.fillStyle = shine;
-	ctx.fillRect(0, 0, w, h);
+	if (isSituation) {
+		// Warm shine: only white, yellow and a touch of orange.
+		const shine = ctx.createLinearGradient(0, 0, w, h);
+		shine.addColorStop(0.25, "rgb(255 255 255 / 0%)");
+		shine.addColorStop(0.42, "rgb(255 255 255 / 35%)");
+		shine.addColorStop(0.5, "rgb(255 240 170 / 30%)");
+		shine.addColorStop(0.58, "rgb(255 170 70 / 18%)");
+		shine.addColorStop(0.75, "rgb(255 255 255 / 0%)");
+		ctx.fillStyle = shine;
+		ctx.fillRect(0, 0, w, h);
+	} else {
+		// Holographic rainbow like the cards in the game: two colour bands plus a bright glint.
+		ctx.globalCompositeOperation = "multiply";
+		for (const [start, strength] of [[0.08, 0.55], [0.5, 0.42]]) {
+			const band = ctx.createLinearGradient(0, h * 0.1, w, h * 0.9);
+			band.addColorStop(start, "rgb(255 255 255 / 0%)");
+			band.addColorStop(start + 0.08, `rgb(255 120 200 / ${strength})`);
+			band.addColorStop(start + 0.16, `rgb(255 220 120 / ${strength * 0.9})`);
+			band.addColorStop(start + 0.24, `rgb(120 220 255 / ${strength})`);
+			band.addColorStop(start + 0.32, `rgb(140 255 190 / ${strength * 0.85})`);
+			band.addColorStop(Math.min(1, start + 0.42), "rgb(255 255 255 / 0%)");
+			ctx.fillStyle = band;
+			ctx.fillRect(0, 0, w, h);
+		}
+		ctx.globalCompositeOperation = "source-over";
+		const glint = ctx.createLinearGradient(0, 0, w, h);
+		glint.addColorStop(0.3, "rgb(255 255 255 / 0%)");
+		glint.addColorStop(0.36, "rgb(255 255 255 / 55%)");
+		glint.addColorStop(0.42, "rgb(255 255 255 / 0%)");
+		ctx.fillStyle = glint;
+		ctx.fillRect(0, 0, w, h);
+	}
 	ctx.restore();
 
 	roundedRect(ctx, 0, 0, w, h, w * 0.065);
@@ -225,10 +248,10 @@ function drawStamp(ctx, cx, cy, width, stamp, rotation) {
 	ctx.restore();
 }
 
-function drawLogo(ctx, x, y, size, textColor = SHARE_COLORS.ink, align = "left") {
+function drawLogo(ctx, x, y, size, textColor = SHARE_COLORS.ink, align = "left", text = "Excuse Me!") {
 	ctx.save();
 	ctx.font = shareFont(size * 0.62, 900);
-	const textWidth = ctx.measureText("Excuse Me!").width;
+	const textWidth = ctx.measureText(text).width;
 	const total = size + size * 0.3 + textWidth;
 	const startX = align === "center" ? x - total / 2 : x;
 	ctx.translate(startX, y);
@@ -249,7 +272,7 @@ function drawLogo(ctx, x, y, size, textColor = SHARE_COLORS.ink, align = "left")
 	ctx.fillStyle = textColor;
 	ctx.font = shareFont(size * 0.62, 900);
 	ctx.textAlign = "left";
-	ctx.fillText("Excuse Me!", size * 1.3, size * 0.53);
+	ctx.fillText(text, size * 1.3, size * 0.53);
 	ctx.restore();
 }
 
@@ -369,31 +392,52 @@ function drawShareStory(ctx, data) {
 }
 
 /* ---------- Design B: square (1:1, for chats and posts) ---------- */
-function drawShareSquare(ctx, data) {
+// The table felt from the game, or dark navy. Both make the yellow and white cards pop.
+function drawDarkBackground(ctx, w, h, style) {
+	const center = style === "felt" ? ["#3f7358", "#1c3a2c"] : ["#34436d", "#111a31"];
+	const bg = ctx.createRadialGradient(w / 2, h * 0.45, 40, w / 2, h * 0.45, w * 0.8);
+	bg.addColorStop(0, center[0]);
+	bg.addColorStop(1, center[1]);
+	ctx.fillStyle = bg;
+	ctx.fillRect(0, 0, w, h);
+	const dots = style === "felt" ? "rgb(0 0 0 / 16%)" : "rgb(245 201 40 / 10%)";
+	drawHalftone(ctx, 0, 0, w, h, dots, 0, 0, w * 0.04, w * 0.55);
+	drawHalftone(ctx, 0, 0, w, h, dots, w, h, w * 0.04, w * 0.55);
+}
+
+// Design B: two cards on the table. Only three things: title, the cards, the logo.
+// The link and "Think you can do better?" go in the message text, so they're clickable.
+function drawShareSquare(ctx, data, options = {}) {
 	const w = 1080;
 	const h = 1080;
-	drawYellowBackground(ctx, w, h);
-	drawLogo(ctx, 70, 60, 74);
-	ctx.fillStyle = SHARE_COLORS.ink;
-	ctx.font = shareFont(32, 900);
-	ctx.textAlign = "right";
-	ctx.textBaseline = "middle";
-	ctx.letterSpacing = "4px";
-	ctx.fillText("🏆 BEST EXCUSE", w - 70, 100);
-	ctx.letterSpacing = "0px";
+	const style = options.background || "felt";
+	drawDarkBackground(ctx, w, h, style);
 
-	const cardW = 405;
-	drawPlayCard(ctx, { x: 110, y: 200, w: cardW, rotation: -0.1, kind: "situation", label: "Situation", text: data.situation, maxTextSize: 46 });
-	drawPlayCard(ctx, { x: 555, y: 185, w: cardW, rotation: 0.07, label: "Excuse", text: data.excuse, stamp: stampFor(data), maxTextSize: 50 });
-
-	drawVotePills(ctx, w / 2, 830, data, 34);
-	ctx.fillStyle = SHARE_COLORS.ink;
+	ctx.fillStyle = SHARE_COLORS.yellow;
+	ctx.font = shareFont(78, 900);
 	ctx.textAlign = "center";
 	ctx.textBaseline = "middle";
-	ctx.font = shareFont(36, 800);
-	ctx.fillText("Think you can do better?", w / 2, 965);
-	ctx.font = shareFont(44, 900);
-	ctx.fillText(data.url, w / 2, 1020);
+	ctx.letterSpacing = "6px";
+	ctx.shadowColor = "rgb(0 0 0 / 35%)";
+	ctx.shadowOffsetY = 6;
+	ctx.fillText("BEST EXCUSE", w / 2, 112);
+	ctx.shadowColor = "transparent";
+	ctx.letterSpacing = "0px";
+
+	const cardW = 430;
+	drawPlayCard(ctx, { x: 85, y: 240, w: cardW, rotation: -0.09, kind: "situation", label: "Situation", text: data.situation, maxTextSize: 48 });
+	drawPlayCard(ctx, { x: 560, y: 225, w: cardW, rotation: 0.07, label: "Excuse", text: data.excuse, stamp: stampFor(data), maxTextSize: 54 });
+
+	if (options.brand === "url") {
+		drawBrandUrl(ctx, w / 2, 985, 64, data.url);
+	} else {
+		drawLogo(ctx, w / 2, 950, 70, SHARE_COLORS.white, "center");
+	}
+}
+
+// "[!] PlayExcuseMe.com": the logo and the address in one, for pictures reposted without the message.
+function drawBrandUrl(ctx, cx, cy, size, url) {
+	drawLogo(ctx, cx, cy - size / 2, size, SHARE_COLORS.white, "center", url.replace(/^playexcuseme/i, "PlayExcuseMe"));
 }
 
 /* ---------- Design C: chat (4:5) — the excuse as a text reply ---------- */
@@ -588,6 +632,8 @@ function drawShareAward(ctx, data) {
 const SHARE_DESIGNS = {
 	story: { width: 1080, height: 1920, draw: drawShareStory },
 	square: { width: 1080, height: 1080, draw: drawShareSquare },
+	squareNavy: { width: 1080, height: 1080, draw: (ctx, data) => drawShareSquare(ctx, data, { background: "navy" }) },
+	squareUrl: { width: 1080, height: 1080, draw: (ctx, data) => drawShareSquare(ctx, data, { brand: "url" }) },
 	chat: { width: 1080, height: 1350, draw: drawShareChat },
 	award: { width: 1080, height: 1350, draw: drawShareAward }
 };
