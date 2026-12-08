@@ -259,6 +259,7 @@ let cardReadyTimeout = null;
 let cardStepTimeout = null;
 let botStorytellerTimeout = null;
 let adBreakTimeout = null;
+let latestBestExcuse = null;
 let shownAdBreakKey = "";
 let leaderboardKey = "";
 let leaderboardTimeouts = [];
@@ -1000,7 +1001,11 @@ function makeSnapshot(recipientId) {
 		votesExpected: voters.length,
 		skippedRound: game.skippedRound,
 		bestExcuse: game.phase === "final" && game.bestExcuse
-			? { situation: game.bestExcuse.situation, excuse: game.bestExcuse.excuse, up: game.bestExcuse.up, meh: game.bestExcuse.meh, down: game.bestExcuse.down }
+			? {
+				situation: game.bestExcuse.situation, excuse: game.bestExcuse.excuse,
+				up: game.bestExcuse.up, meh: game.bestExcuse.meh, down: game.bestExcuse.down,
+				authorName: game.bestExcuse.authorName, authorAvatar: game.bestExcuse.authorAvatar
+			}
 			: null,
 		adBreakId: game.adBreakId,
 		adBreakNext: game.phase === "adBreak" ? game.adBreakNext : null,
@@ -1116,7 +1121,9 @@ function normalizeSnapshot(snapshot) {
 		bestExcuse = {
 			situation: boundedString(best.situation, SITUATION_MAX_LENGTH, "best situation"),
 			excuse: boundedString(best.excuse, EXCUSE_MAX_LENGTH, "best excuse", false),
-			up: best.up, meh: best.meh, down: best.down
+			up: best.up, meh: best.meh, down: best.down,
+			authorName: boundedString(best.authorName, 18, "best excuse author"),
+			authorAvatar: boundedString(best.authorAvatar, 8, "best excuse avatar")
 		};
 	}
 	if (![null, "round", "final"].includes(snapshot.adBreakNext) || !isIntegerBetween(snapshot.adBreakId, 0, 1000000) || !isIntegerBetween(snapshot.adWaitingCount, 0, MAX_PLAYERS)) {
@@ -1781,6 +1788,7 @@ function launchVictoryConfetti(layer) {
 }
 
 function renderFinalPodium(state) {
+	latestBestExcuse = state.bestExcuse;
 	const podium = $("#final-podium");
 	const ranked = Object.values(state.players).sort((a, b) => b.score - a.score || a.order - b.order);
 	$("#play-again-button").hidden = !isHost;
@@ -1849,6 +1857,8 @@ function renderFinalPodium(state) {
 			if (!prefersReducedMotion()) launchVictoryConfetti($("#podium-confetti"));
 		}
 		if (step === "done") {
+			$("#share-button").hidden = !state.bestExcuse;
+			$("#share-reward-hint").hidden = charactersUnlocked;
 			$("#podium-actions").hidden = false;
 			$("#podium-hint").hidden = isHost;
 			if (myIndex >= 3) {
@@ -1864,6 +1874,60 @@ function renderFinalPodium(state) {
 	for (const [step, delay] of steps) {
 		podiumTimeouts.push(window.setTimeout(() => runStep(step), delay));
 	}
+}
+
+/* ---------- Sharing the best excuse ---------- */
+
+// The address printed on the picture and sent with the message.
+const SHARE_SITE_URL = "https://playexcuseme.com";
+// Colour of the situation card on the share picture: "dark" or "gold" (see share-image.js).
+const SHARE_CARD_TONE = "dark";
+
+async function shareBestExcuse() {
+	if (!latestBestExcuse) return;
+	const button = $("#share-button");
+	button.disabled = true;
+	const message = `Best excuse of the match.😂 Think you can do better?\n${SHARE_SITE_URL}`;
+	try {
+		const canvas = await renderShareImage("square", {
+			...latestBestExcuse,
+			url: SHARE_SITE_URL.replace(/^https?:\/\//, ""),
+			tone: SHARE_CARD_TONE
+		});
+		const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+		const file = new File([blob], "best-excuse.png", { type: "image/png" });
+		if (navigator.canShare?.({ files: [file] })) {
+			await navigator.share({ files: [file], text: message });
+		} else {
+			// Computers usually can't share pictures: save it and copy the message instead.
+			const link = document.createElement("a");
+			link.href = URL.createObjectURL(blob);
+			link.download = "best-excuse.png";
+			link.click();
+			window.setTimeout(() => URL.revokeObjectURL(link.href), 4000);
+			await copyText(message);
+			showToast("Picture saved and message copied. Paste it in any chat!", "success");
+		}
+		trackEvent("share", { unlocked: charactersUnlocked ? "before" : "now" });
+		rewardSharing();
+	} catch (error) {
+		if (error?.name !== "AbortError") {
+			console.warn("Sharing failed:", error);
+			showToast("Sharing didn't work on this device. Try a screenshot instead!", "error");
+		}
+	} finally {
+		button.disabled = false;
+	}
+}
+
+// Sharing is the other way to unlock all characters (besides watching an ad).
+function rewardSharing() {
+	if (charactersUnlocked) return;
+	charactersUnlocked = true;
+	storeValue(AD_UNLOCK_STORAGE_KEY, "yes");
+	updateCharacterButton();
+	$("#share-reward-hint").hidden = true;
+	window.setTimeout(() => showToast("🎉 Thanks for sharing! All characters are unlocked.", "success"), 600);
 }
 
 /* ---------- Emoji reactions ---------- */
@@ -2206,12 +2270,17 @@ function finishCard() {
 	cardStepTimeout = window.setTimeout(slamNextCard, CARD_STAMP_MS);
 }
 
-// The best excuse of the match is shown on the podium so players can share it. The author stays anonymous.
+// The best excuse of the match goes on the share picture at the end, signed with its author's name.
+// During the match authors stay anonymous; only the winning excuse is revealed, on the podium.
 function rememberBestExcuse(card, tally, points) {
-	const byHuman = !game.players[card.authorId]?.isBot;
+	const author = game.players[card.authorId];
+	const byHuman = !author?.isBot;
 	const best = game.bestExcuse;
 	if (best && (points < best.points || (points === best.points && (best.byHuman || !byHuman)))) return;
-	game.bestExcuse = { situation: game.prompt, excuse: card.text, up: tally.up, meh: tally.meh, down: tally.down, points, byHuman };
+	game.bestExcuse = {
+		situation: game.prompt, excuse: card.text, up: tally.up, meh: tally.meh, down: tally.down, points, byHuman,
+		authorName: author?.name || "", authorAvatar: author?.avatar || ""
+	};
 }
 
 function goToLeaderboard() {
@@ -2688,6 +2757,7 @@ $("#nickname").addEventListener("keydown", (event) => {
 });
 $("#randomize-avatar-button").addEventListener("click", openCharacterDialog);
 $("#character-watch-ad-button").addEventListener("click", unlockCharacters);
+$("#share-button").addEventListener("click", shareBestExcuse);
 $("#character-later-button").addEventListener("click", () => $("#character-dialog").close());
 $("#character-close-button").addEventListener("click", () => $("#character-dialog").close());
 updateCharacterButton();

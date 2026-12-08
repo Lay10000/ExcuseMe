@@ -132,32 +132,53 @@ function drawBubble(ctx, cx, cy, size, fill, rotation, flip = false) {
 	ctx.restore();
 }
 
+// Colours for the situation card. "yellow" matches the game; "dark" and "gold" stand out on the yellow background.
+const SITUATION_TONES = {
+	yellow: {
+		fill: [[0, "#ffe979"], [0.55, "#ffd84a"], [1, "#ffc93c"]],
+		dots: "rgb(255 255 255 / 80%)",
+		shine: [[0.25, "rgb(255 255 255 / 0%)"], [0.42, "rgb(255 255 255 / 35%)"], [0.5, "rgb(255 240 170 / 30%)"], [0.58, "rgb(255 170 70 / 18%)"], [0.75, "rgb(255 255 255 / 0%)"]],
+		text: SHARE_COLORS.ink, label: "rgb(21 42 74 / 70%)", bubble: "#fffaf0"
+	},
+	orange: {
+		fill: [[0, "#ffc45a"], [0.55, "#ffa63a"], [1, "#ff8f2a"]],
+		dots: "rgb(255 255 255 / 75%)",
+		shine: [[0.25, "rgb(255 255 255 / 0%)"], [0.45, "rgb(255 255 255 / 30%)"], [0.6, "rgb(255 255 255 / 0%)"]],
+		text: SHARE_COLORS.ink, label: "rgb(21 42 74 / 70%)", bubble: "#fffaf0"
+	},
+	dark: {
+		fill: [[0, "#28324f"], [0.55, "#141b2e"], [1, "#0a0e1a"]],
+		dots: "rgb(110 140 230 / 30%)",
+		shine: [[0.2, "rgb(80 110 220 / 0%)"], [0.38, "rgb(90 125 240 / 30%)"], [0.47, "rgb(170 195 255 / 28%)"], [0.56, "rgb(60 90 200 / 22%)"], [0.75, "rgb(60 90 200 / 0%)"]],
+		text: "#fff8df", label: "rgb(255 248 223 / 62%)", bubble: SHARE_COLORS.yellow
+	},
+	gold: {
+		fill: [[0, "#fff1a6"], [0.22, "#e9b52c"], [0.45, "#fff0a0"], [0.7, "#c99316"], [1, "#f3cf5e"]],
+		dots: "rgb(255 250 225 / 55%)",
+		shine: [[0.25, "rgb(255 255 255 / 0%)"], [0.4, "rgb(255 255 255 / 45%)"], [0.47, "rgb(255 255 255 / 0%)"], [0.62, "rgb(255 255 255 / 25%)"], [0.7, "rgb(255 255 255 / 0%)"]],
+		text: SHARE_COLORS.ink, label: "rgb(90 60 0 / 75%)", bubble: "#fffaf0"
+	}
+};
+
 // A playing card like the ones in the game (5:7, corner bubbles, halftone corners).
-function drawPlayCard(ctx, { x, y, w, rotation = 0, kind = "excuse", label, text, stamp = null, maxTextSize, outline = false, tone = "yellow" }) {
+// `author` (excuse cards only) is written under the text, like the signature under a quote.
+function drawPlayCard(ctx, { x, y, w, rotation = 0, kind = "excuse", label, text, author = "", maxTextSize, tone = "yellow" }) {
 	const h = w * 1.4;
 	const isSituation = kind === "situation";
+	const colors = SITUATION_TONES[tone] || SITUATION_TONES.yellow;
 	ctx.save();
 	ctx.translate(x + w / 2, y + h / 2);
 	ctx.rotate(rotation);
 	ctx.translate(-w / 2, -h / 2);
 
-	if (outline) {
-		// Hard offset shadow like the boxes in the game's interface.
-		roundedRect(ctx, w * 0.035, w * 0.045, w, h, w * 0.065);
-		ctx.fillStyle = SHARE_COLORS.ink;
-		ctx.fill();
-	}
 	ctx.save();
-	ctx.shadowColor = "rgb(10 18 36 / 38%)";
-	ctx.shadowBlur = w * 0.08;
-	ctx.shadowOffsetY = w * 0.04;
+	ctx.shadowColor = "rgb(10 18 36 / 40%)";
+	ctx.shadowBlur = w * 0.09;
+	ctx.shadowOffsetY = w * 0.045;
 	roundedRect(ctx, 0, 0, w, h, w * 0.065);
 	if (isSituation) {
 		const gradient = ctx.createLinearGradient(0, 0, w * 0.6, h);
-		const stops = tone === "orange" ? ["#ffc45a", "#ffa63a", "#ff8f2a"] : [SHARE_COLORS.yellowLight, "#ffd84a", SHARE_COLORS.yellowDeep];
-		gradient.addColorStop(0, stops[0]);
-		gradient.addColorStop(0.55, stops[1]);
-		gradient.addColorStop(1, stops[2]);
+		for (const [stop, color] of colors.fill) gradient.addColorStop(stop, color);
 		ctx.fillStyle = gradient;
 	} else {
 		ctx.fillStyle = SHARE_COLORS.white;
@@ -168,23 +189,18 @@ function drawPlayCard(ctx, { x, y, w, rotation = 0, kind = "excuse", label, text
 	ctx.save();
 	roundedRect(ctx, 0, 0, w, h, w * 0.065);
 	ctx.clip();
-	const dot = isSituation ? "rgb(255 255 255 / 80%)" : "rgb(245 201 40 / 90%)";
+	const dot = isSituation ? colors.dots : "rgb(245 201 40 / 90%)";
 	drawHalftone(ctx, 0, 0, w, h, dot, 0, 0, w * 0.05, w * 0.48);
 	drawHalftone(ctx, 0, 0, w, h, dot, w, h, w * 0.05, w * 0.48);
 	if (isSituation) {
-		// Warm shine: only white, yellow and a touch of orange.
 		const shine = ctx.createLinearGradient(0, 0, w, h);
-		shine.addColorStop(0.25, "rgb(255 255 255 / 0%)");
-		shine.addColorStop(0.42, "rgb(255 255 255 / 35%)");
-		shine.addColorStop(0.5, "rgb(255 240 170 / 30%)");
-		shine.addColorStop(0.58, "rgb(255 170 70 / 18%)");
-		shine.addColorStop(0.75, "rgb(255 255 255 / 0%)");
+		for (const [stop, color] of colors.shine) shine.addColorStop(stop, color);
 		ctx.fillStyle = shine;
 		ctx.fillRect(0, 0, w, h);
 	} else {
-		// Holographic rainbow like the cards in the game: two colour bands plus a bright glint.
+		// Holographic rainbow like the cards in the game: two soft colour bands plus a glint.
 		ctx.globalCompositeOperation = "multiply";
-		for (const [start, strength] of [[0.08, 0.55], [0.5, 0.42]]) {
+		for (const [start, strength] of [[0.08, 0.3], [0.5, 0.22]]) {
 			const band = ctx.createLinearGradient(0, h * 0.1, w, h * 0.9);
 			band.addColorStop(start, "rgb(255 255 255 / 0%)");
 			band.addColorStop(start + 0.08, `rgb(255 120 200 / ${strength})`);
@@ -198,7 +214,7 @@ function drawPlayCard(ctx, { x, y, w, rotation = 0, kind = "excuse", label, text
 		ctx.globalCompositeOperation = "source-over";
 		const glint = ctx.createLinearGradient(0, 0, w, h);
 		glint.addColorStop(0.3, "rgb(255 255 255 / 0%)");
-		glint.addColorStop(0.36, "rgb(255 255 255 / 55%)");
+		glint.addColorStop(0.36, "rgb(255 255 255 / 45%)");
 		glint.addColorStop(0.42, "rgb(255 255 255 / 0%)");
 		ctx.fillStyle = glint;
 		ctx.fillRect(0, 0, w, h);
@@ -206,29 +222,37 @@ function drawPlayCard(ctx, { x, y, w, rotation = 0, kind = "excuse", label, text
 	ctx.restore();
 
 	roundedRect(ctx, 0, 0, w, h, w * 0.065);
-	ctx.lineWidth = outline ? w * 0.014 : Math.max(1, w * 0.004);
-	ctx.strokeStyle = outline ? SHARE_COLORS.ink : "rgb(21 42 74 / 18%)";
+	ctx.lineWidth = Math.max(1, w * 0.004);
+	ctx.strokeStyle = "rgb(21 42 74 / 18%)";
 	ctx.stroke();
 
-	const bubbleFill = isSituation ? "#fffaf0" : SHARE_COLORS.yellow;
+	const bubbleFill = isSituation ? colors.bubble : SHARE_COLORS.yellow;
 	drawBubble(ctx, w * 0.125, w * 0.125, w * 0.15, bubbleFill, -0.14);
 	drawBubble(ctx, w * 0.875, h - w * 0.125, w * 0.15, bubbleFill, 0.14, true);
 
 	ctx.font = shareFont(w * 0.046, 900);
-	ctx.fillStyle = isSituation ? "rgb(21 42 74 / 70%)" : "#a07a10";
+	ctx.fillStyle = isSituation ? colors.label : "#a07a10";
 	ctx.textAlign = "left";
 	ctx.textBaseline = "top";
 	ctx.letterSpacing = `${w * 0.007}px`;
 	ctx.fillText(label.toUpperCase(), w * 0.11, w * 0.26);
 	ctx.letterSpacing = "0px";
 
-	// Leave room at the bottom for the stamp so it never covers the text.
+	const textColor = isSituation ? colors.text : SHARE_COLORS.ink;
+	const authorSize = w * 0.058;
 	const textTop = w * 0.335;
-	const textBottom = stamp ? h - w * 0.42 : h - w * 0.22;
+	const textBottom = h - w * 0.24 - (author ? authorSize * 2 : 0);
 	const fitted = fitText(ctx, text, w * 0.78, textBottom - textTop, maxTextSize || w * 0.11, w * 0.05);
-	drawLines(ctx, fitted, w * 0.11, textTop, SHARE_COLORS.ink);
+	const textHeight = drawLines(ctx, fitted, w * 0.11, textTop, textColor);
 
-	if (stamp) drawStamp(ctx, w * 0.46, h - w * 0.24, w * 0.56, stamp, -0.16);
+	if (author) {
+		ctx.font = shareFont(authorSize, 800);
+		ctx.fillStyle = "rgb(21 42 74 / 72%)";
+		ctx.textAlign = "left";
+		ctx.textBaseline = "top";
+		const signature = fitText(ctx, `— ${author}`, w * 0.74, authorSize * 1.3, authorSize, authorSize * 0.7, 800);
+		drawLines(ctx, signature, w * 0.11, textTop + textHeight + authorSize * 0.7, "rgb(21 42 74 / 72%)", "left", 800);
+	}
 	ctx.restore();
 	return h;
 }
@@ -403,6 +427,7 @@ function drawShareStory(ctx, data) {
 // "Think you can do better?" and the clickable link go in the message text.
 // options.card: "outline" = dark outline + hard shadow on both cards, "orange" = warmer situation card.
 function drawShareSquare(ctx, data, options = {}) {
+	options = { tone: data.tone, ...options };
 	const w = 1080;
 	const h = 1080;
 	drawYellowBackground(ctx, w, h);
@@ -415,11 +440,10 @@ function drawShareSquare(ctx, data, options = {}) {
 	ctx.fillText("🏆 BEST EXCUSE", w / 2, 112);
 	ctx.letterSpacing = "0px";
 
-	const outline = options.card !== "orange";
-	const tone = options.card === "orange" ? "orange" : "yellow";
 	const cardW = 430;
-	drawPlayCard(ctx, { x: 85, y: 235, w: cardW, rotation: -0.09, kind: "situation", label: "Situation", text: data.situation, maxTextSize: 48, outline, tone });
-	drawPlayCard(ctx, { x: 560, y: 220, w: cardW, rotation: 0.07, label: "Excuse", text: data.excuse, stamp: stampFor(data), maxTextSize: 54, outline });
+	const author = data.authorName ? `${data.authorAvatar || ""} ${data.authorName}`.trim() : "";
+	drawPlayCard(ctx, { x: 85, y: 235, w: cardW, rotation: -0.09, kind: "situation", label: "Situation", text: data.situation, maxTextSize: 48, tone: options.tone || "dark" });
+	drawPlayCard(ctx, { x: 560, y: 220, w: cardW, rotation: 0.07, label: "Excuse", text: data.excuse, author, maxTextSize: 54 });
 
 	drawBrandUrl(ctx, w / 2, 990, 66, data.url);
 }
@@ -621,7 +645,7 @@ function drawShareAward(ctx, data) {
 const SHARE_DESIGNS = {
 	story: { width: 1080, height: 1920, draw: drawShareStory },
 	square: { width: 1080, height: 1080, draw: drawShareSquare },
-	squareOrange: { width: 1080, height: 1080, draw: (ctx, data) => drawShareSquare(ctx, data, { card: "orange" }) },
+	squareGold: { width: 1080, height: 1080, draw: (ctx, data) => drawShareSquare(ctx, data, { tone: "gold" }) },
 	chat: { width: 1080, height: 1350, draw: drawShareChat },
 	award: { width: 1080, height: 1350, draw: drawShareAward }
 };

@@ -896,6 +896,36 @@ textarea.card-text::placeholder { color: rgb(21 42 74 / 38%); }
 .final-podium.drumroll:not(.show-1) .podium-column--1 .podium-block { height: 7cqh; animation: drumroll 140ms ease-in-out infinite alternate; }
 .final-podium.show-1 .podium-crown { animation: crown-spark 900ms 700ms cubic-bezier(0.2, 0.85, 0.25, 1.2) both; }
 .podium-you { flex: 0 0 auto; margin: 14px 0 0; color: rgb(255 248 223 / 86%); font-size: 0.9rem; font-weight: 800; }
+/* The share button is the most important button on the end screen, so it is big, yellow and keeps moving. */
+.share-now-button {
+	display: grid;
+	width: 100%;
+	max-width: 420px;
+	min-height: 86px;
+	flex: 0 0 auto;
+	gap: 2px;
+	margin: 14px auto 0;
+	padding: 10px 18px;
+	background: linear-gradient(180deg, #ffe46d, var(--color-main));
+	color: var(--ink);
+	animation: share-float 2.4s ease-in-out infinite, share-wiggle 4s ease-in-out 1.2s infinite;
+}
+.share-now-button:not([hidden]) { display: grid; }
+.share-now-label { font-size: 1.6rem; font-weight: 900; letter-spacing: 0.01em; }
+.share-now-hint { font-size: 0.8rem; font-weight: 800; opacity: 0.8; }
+.share-now-hint[hidden] { display: none; }
+.share-now-button:disabled { opacity: 0.7; animation: none; }
+@keyframes share-float {
+	0%, 100% { translate: 0 0; }
+	50% { translate: 0 -6px; }
+}
+@keyframes share-wiggle {
+	0%, 82%, 100% { rotate: 0deg; scale: 1; }
+	85% { rotate: -3deg; scale: 1.04; }
+	88% { rotate: 3deg; scale: 1.04; }
+	91% { rotate: -2deg; scale: 1.02; }
+	94% { rotate: 1deg; }
+}
 .podium-actions { display: grid; width: 100%; max-width: 420px; flex: 0 0 auto; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 14px auto 0; }
 .podium-actions:not([hidden]) { animation: rise-in 420ms ease-out both; }
 .podium-actions:has(#play-again-button[hidden]) { grid-template-columns: 1fr; }

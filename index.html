@@ -16,6 +16,7 @@
 	<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js" integrity="sha384-3zSEDfvllQohrq0PHL1fOXJuC/jSOO34H46t6UQfobFOmxE5BpjjaIJY5F2/bMnU" crossorigin="anonymous" defer></script>
 	<script src="filter.js" defer></script>
 	<script src="ads.js" defer></script>
+	<script src="share-image.js" defer></script>
 	<script src="main.js" defer></script>
 </head>
 <body>
@@ -314,6 +315,10 @@
 					<h2 id="podium-title" class="podium-title" aria-live="polite">Final results</h2>
 					<div id="final-podium" class="final-podium" role="list" aria-label="Final podium"></div>
 					<p id="podium-you" class="podium-you" hidden></p>
+					<button id="share-button" class="button share-now-button" type="button" hidden>
+						<span class="share-now-label">📤 Share now!</span>
+						<span id="share-reward-hint" class="share-now-hint">Share the best excuse to unlock all characters</span>
+					</button>
 					<div id="podium-actions" class="podium-actions" hidden>
 						<button id="exit-room-button" class="button ghost" type="button">Exit room</button>
 						<button id="play-again-button" class="button mint" type="button">Play again</button>
