@@ -25,7 +25,7 @@ const AD_SLOTS = ["start", "podium"];
 const CARD_STAMP_MS = 1900;
 const BOT_STORYTELLER_DELAY_MS = 2500;
 const REACTION_EMOJIS = ["😂", "💀", "🔥", "👏", "😬", "🤡"];
-const REACTION_COOLDOWN_MS = 700;
+const REACTION_COOLDOWN_MS = 2500;
 const STAMP_LABELS = { approved: "Approved", meh: "Meh", busted: "Busted" };
 // Everyone starts as a random free character. Watching one rewarded ad unlocks the full list on this device.
 const AVATARS = ["🦊", "🐸", "🦄", "🐙", "🦁", "🐼", "🐨", "🐯", "🐵", "🐲", "🐧", "🦉"];
@@ -316,8 +316,9 @@ function initializeAmbientDots() {
 	}
 
 	function resizeCanvas() {
-		width = window.innerWidth;
-		height = window.innerHeight;
+		const box = canvas.getBoundingClientRect();
+		width = Math.max(1, Math.round(box.width || window.innerWidth));
+		height = Math.max(1, Math.round(box.height || window.innerHeight));
 		spacing = Math.max(21, Math.min(34, Math.min(width, height) * 0.038));
 		pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
 		canvas.width = Math.round(width * pixelRatio);
@@ -350,6 +351,8 @@ function initializeAmbientDots() {
 	}
 
 	window.addEventListener("resize", resizeCanvas, { passive: true });
+	window.addEventListener("orientationchange", () => window.setTimeout(resizeCanvas, 250), { passive: true });
+	if (window.ResizeObserver) new ResizeObserver(resizeCanvas).observe(canvas);
 	document.addEventListener("visibilitychange", startAnimation);
 	window.addEventListener("motionchange", startAnimation);
 	resizeCanvas();
@@ -1497,25 +1500,41 @@ function renderWritingStage(state, phaseChanged) {
 		else if (!locked) window.requestAnimationFrame(() => fitCardText($("#excuse-input")));
 		return;
 	}
-	renderLockedStack(state.lockedCount);
+	renderLockedStack(state.lockedCount, state.writersExpected);
 	$("#writing-waiting").textContent = `${state.lockedCount} of ${state.writersExpected} excuses locked in`;
 }
 
-function renderLockedStack(count) {
+/* One slot per writer: a see-through card with typing dots while they write,
+   swapped for a dealt blue card the moment they lock in. */
+function renderLockedStack(count, total) {
 	const stack = $("#locked-stack");
-	while (stack.children.length > count) stack.lastElementChild.remove();
-	while (stack.children.length < count) {
+	const slots = Math.max(count, total);
+	while (stack.children.length > slots) stack.lastElementChild.remove();
+	while (stack.children.length < slots) {
 		const index = stack.children.length;
-		const back = document.createElement("div");
-		back.className = "play-card card-back locked-card";
-		back.style.setProperty("--stack-index", String(index));
-		back.style.setProperty("--card-rotate", `${((index * 37) % 13) - 6}deg`);
-		const mark = document.createElement("span");
-		mark.className = "card-back-mark";
-		mark.textContent = "!";
-		back.append(mark);
-		stack.append(back);
+		const slot = document.createElement("div");
+		slot.className = "locked-slot";
+		slot.style.setProperty("--stack-index", String(index));
+		slot.style.setProperty("--card-rotate", `${((index * 37) % 13) - 6}deg`);
+		stack.append(slot);
 	}
+	[...stack.children].forEach((slot, index) => {
+		const locked = index < count;
+		if (slot.classList.contains("is-locked") === locked && slot.firstElementChild) return;
+		slot.classList.toggle("is-locked", locked);
+		const card = document.createElement("div");
+		if (locked) {
+			card.className = "play-card card-back locked-card";
+			const mark = document.createElement("span");
+			mark.className = "card-back-mark";
+			mark.textContent = "!";
+			card.append(mark);
+		} else {
+			card.className = "ghost-card";
+			for (let dot = 0; dot < 3; dot += 1) card.append(document.createElement("i"));
+		}
+		slot.replaceChildren(card);
+	});
 }
 
 /* ---------- The table ---------- */
@@ -1788,7 +1807,10 @@ function launchVictoryConfetti(layer) {
 }
 
 function renderFinalPodium(state) {
-	latestBestExcuse = state.bestExcuse;
+	if (state.bestExcuse !== latestBestExcuse) {
+		latestBestExcuse = state.bestExcuse;
+		prepareSharePicture();
+	}
 	const podium = $("#final-podium");
 	const ranked = Object.values(state.players).sort((a, b) => b.score - a.score || a.order - b.order);
 	$("#play-again-button").hidden = !isHost;
@@ -1883,32 +1905,53 @@ const SHARE_SITE_URL = "https://playexcuseme.com";
 // Colour of the situation card on the share picture: "dark" or "gold" (see share-image.js).
 const SHARE_CARD_TONE = "dark";
 
+let sharePicture = null;
+
+/* The picture is drawn as soon as the podium shows. Phones only open the share menu
+   right after a tap, so the tap must not wait for the drawing. */
+function prepareSharePicture() {
+	sharePicture = null;
+	if (!latestBestExcuse) return;
+	const data = latestBestExcuse;
+	const job = renderShareImage("square", {
+		...data,
+		url: SHARE_SITE_URL.replace(/^https?:\/\//, ""),
+		tone: SHARE_CARD_TONE
+	})
+		.then((canvas) => new Promise((resolve) => canvas.toBlob(resolve, "image/png")))
+		.then((blob) => {
+			if (!blob) throw new Error("The share picture could not be drawn.");
+			const ready = { blob, file: new File([blob], "best-excuse.png", { type: "image/png" }) };
+			if (latestBestExcuse === data && sharePicture?.job === job) Object.assign(sharePicture, ready);
+			return ready;
+		});
+	sharePicture = { job };
+	job.catch((error) => console.warn("Share picture failed:", error));
+}
+
 async function shareBestExcuse() {
 	if (!latestBestExcuse) return;
 	const button = $("#share-button");
-	button.disabled = true;
 	const message = `Best excuse of the match.😂 Think you can do better?\n${SHARE_SITE_URL}`;
+	if (!sharePicture) prepareSharePicture();
+	button.disabled = true;
 	try {
-		const canvas = await renderShareImage("square", {
-			...latestBestExcuse,
-			url: SHARE_SITE_URL.replace(/^https?:\/\//, ""),
-			tone: SHARE_CARD_TONE
-		});
-		const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
-		const file = new File([blob], "best-excuse.png", { type: "image/png" });
-		if (navigator.canShare?.({ files: [file] })) {
-			await navigator.share({ files: [file], text: message });
+		// Use the ready picture at once; only wait if it is still being drawn.
+		const picture = sharePicture.file ? sharePicture : await sharePicture.job;
+		const canShareFile = Boolean(navigator.canShare?.({ files: [picture.file] }));
+		if (canShareFile) {
+			await navigator.share({ files: [picture.file], text: message });
+		} else if (navigator.share && isPhoneLike()) {
+			// The phone can share but not pictures: share the message and save the picture.
+			downloadBlob(picture.blob, "best-excuse.png");
+			await navigator.share({ text: message });
 		} else {
 			// Computers usually can't share pictures: save it and copy the message instead.
-			const link = document.createElement("a");
-			link.href = URL.createObjectURL(blob);
-			link.download = "best-excuse.png";
-			link.click();
-			window.setTimeout(() => URL.revokeObjectURL(link.href), 4000);
+			downloadBlob(picture.blob, "best-excuse.png");
 			await copyText(message);
 			showToast("Picture saved and message copied. Paste it in any chat!", "success");
 		}
-		trackEvent("share", { unlocked: charactersUnlocked ? "before" : "now" });
+		trackEvent("share", { unlocked: charactersUnlocked ? "before" : "now", files: canShareFile ? "yes" : "no" });
 		rewardSharing();
 	} catch (error) {
 		if (error?.name !== "AbortError") {
@@ -1918,6 +1961,18 @@ async function shareBestExcuse() {
 	} finally {
 		button.disabled = false;
 	}
+}
+
+function isPhoneLike() {
+	return window.matchMedia?.("(pointer: coarse)").matches ?? false;
+}
+
+function downloadBlob(blob, name) {
+	const link = document.createElement("a");
+	link.href = URL.createObjectURL(blob);
+	link.download = name;
+	link.click();
+	window.setTimeout(() => URL.revokeObjectURL(link.href), 4000);
 }
 
 // Sharing is the other way to unlock all characters (besides watching an ad).
@@ -1940,6 +1995,24 @@ function renderReactionDock(state) {
 	const visible = Boolean(state) && currentView === "game" && !writingNow;
 	$("#reaction-dock").hidden = !visible;
 	if (!visible) setReactionPicker(false);
+}
+
+let reactionCooldownTimeout = null;
+
+/* After a reaction the button is off for a moment; a ring around it fills back up. */
+function startReactionCooldown() {
+	const toggle = $("#reaction-toggle");
+	toggle.style.setProperty("--cooldown-ms", `${REACTION_COOLDOWN_MS}ms`);
+	toggle.classList.remove("is-cooling");
+	void toggle.offsetWidth;
+	toggle.classList.add("is-cooling");
+	toggle.disabled = true;
+	window.clearTimeout(reactionCooldownTimeout);
+	reactionCooldownTimeout = window.setTimeout(() => {
+		reactionCooldownTimeout = null;
+		toggle.classList.remove("is-cooling");
+		toggle.disabled = false;
+	}, REACTION_COOLDOWN_MS);
 }
 
 function setReactionPicker(open) {
@@ -2355,7 +2428,8 @@ function handleHostAction(playerId, action, payload) {
 		case "react": {
 			if (!REACTION_EMOJIS.includes(payload.emoji) || game.phase === "lobby") return;
 			const now = Date.now();
-			if (now - (lastReactionAt.get(playerId) || 0) < REACTION_COOLDOWN_MS) return;
+			// A little slack so network jitter never eats a reaction the sender's button allowed.
+			if (now - (lastReactionAt.get(playerId) || 0) < REACTION_COOLDOWN_MS - 300) return;
 			lastReactionAt.set(playerId, now);
 			broadcastReaction(payload.emoji);
 			break;
@@ -2850,8 +2924,10 @@ for (const emoji of REACTION_EMOJIS) {
 	button.textContent = emoji;
 	button.setAttribute("aria-label", `Send ${emoji}`);
 	button.addEventListener("click", () => {
+		if (reactionCooldownTimeout) return;
 		sendAction("react", { emoji });
 		setReactionPicker(false);
+		startReactionCooldown();
 	});
 	$("#reaction-picker").append(button);
 }
