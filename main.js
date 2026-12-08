@@ -1942,9 +1942,11 @@ async function shareBestExcuse() {
 		if (canShareFile) {
 			await navigator.share({ files: [picture.file], text: message });
 		} else if (navigator.share && isPhoneLike()) {
-			// The phone can share but not pictures: share the message and save the picture.
-			downloadBlob(picture.blob, "best-excuse.png");
+			// Some phone browsers (like Firefox) can only share text. Open the share menu first,
+			// and save the picture only after it closes, so two popups never fight.
 			await navigator.share({ text: message });
+			downloadBlob(picture.blob, "best-excuse.png");
+			showToast("This browser can't share pictures, so we saved it for you. Add it to your chat!", "success");
 		} else {
 			// Computers usually can't share pictures: save it and copy the message instead.
 			downloadBlob(picture.blob, "best-excuse.png");
