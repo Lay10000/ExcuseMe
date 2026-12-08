@@ -133,7 +133,7 @@ function drawBubble(ctx, cx, cy, size, fill, rotation, flip = false) {
 }
 
 // A playing card like the ones in the game (5:7, corner bubbles, halftone corners).
-function drawPlayCard(ctx, { x, y, w, rotation = 0, kind = "excuse", label, text, stamp = null, maxTextSize }) {
+function drawPlayCard(ctx, { x, y, w, rotation = 0, kind = "excuse", label, text, stamp = null, maxTextSize, outline = false, tone = "yellow" }) {
 	const h = w * 1.4;
 	const isSituation = kind === "situation";
 	ctx.save();
@@ -141,6 +141,12 @@ function drawPlayCard(ctx, { x, y, w, rotation = 0, kind = "excuse", label, text
 	ctx.rotate(rotation);
 	ctx.translate(-w / 2, -h / 2);
 
+	if (outline) {
+		// Hard offset shadow like the boxes in the game's interface.
+		roundedRect(ctx, w * 0.035, w * 0.045, w, h, w * 0.065);
+		ctx.fillStyle = SHARE_COLORS.ink;
+		ctx.fill();
+	}
 	ctx.save();
 	ctx.shadowColor = "rgb(10 18 36 / 38%)";
 	ctx.shadowBlur = w * 0.08;
@@ -148,9 +154,10 @@ function drawPlayCard(ctx, { x, y, w, rotation = 0, kind = "excuse", label, text
 	roundedRect(ctx, 0, 0, w, h, w * 0.065);
 	if (isSituation) {
 		const gradient = ctx.createLinearGradient(0, 0, w * 0.6, h);
-		gradient.addColorStop(0, SHARE_COLORS.yellowLight);
-		gradient.addColorStop(0.55, "#ffd84a");
-		gradient.addColorStop(1, SHARE_COLORS.yellowDeep);
+		const stops = tone === "orange" ? ["#ffc45a", "#ffa63a", "#ff8f2a"] : [SHARE_COLORS.yellowLight, "#ffd84a", SHARE_COLORS.yellowDeep];
+		gradient.addColorStop(0, stops[0]);
+		gradient.addColorStop(0.55, stops[1]);
+		gradient.addColorStop(1, stops[2]);
 		ctx.fillStyle = gradient;
 	} else {
 		ctx.fillStyle = SHARE_COLORS.white;
@@ -199,8 +206,8 @@ function drawPlayCard(ctx, { x, y, w, rotation = 0, kind = "excuse", label, text
 	ctx.restore();
 
 	roundedRect(ctx, 0, 0, w, h, w * 0.065);
-	ctx.lineWidth = Math.max(1, w * 0.004);
-	ctx.strokeStyle = "rgb(21 42 74 / 18%)";
+	ctx.lineWidth = outline ? w * 0.014 : Math.max(1, w * 0.004);
+	ctx.strokeStyle = outline ? SHARE_COLORS.ink : "rgb(21 42 74 / 18%)";
 	ctx.stroke();
 
 	const bubbleFill = isSituation ? "#fffaf0" : SHARE_COLORS.yellow;
@@ -392,52 +399,34 @@ function drawShareStory(ctx, data) {
 }
 
 /* ---------- Design B: square (1:1, for chats and posts) ---------- */
-// The table felt from the game, or dark navy. Both make the yellow and white cards pop.
-function drawDarkBackground(ctx, w, h, style) {
-	const center = style === "felt" ? ["#3f7358", "#1c3a2c"] : ["#34436d", "#111a31"];
-	const bg = ctx.createRadialGradient(w / 2, h * 0.45, 40, w / 2, h * 0.45, w * 0.8);
-	bg.addColorStop(0, center[0]);
-	bg.addColorStop(1, center[1]);
-	ctx.fillStyle = bg;
-	ctx.fillRect(0, 0, w, h);
-	const dots = style === "felt" ? "rgb(0 0 0 / 16%)" : "rgb(245 201 40 / 10%)";
-	drawHalftone(ctx, 0, 0, w, h, dots, 0, 0, w * 0.04, w * 0.55);
-	drawHalftone(ctx, 0, 0, w, h, dots, w, h, w * 0.04, w * 0.55);
-}
-
-// Design B: two cards on the table. Only three things: title, the cards, the logo.
-// The link and "Think you can do better?" go in the message text, so they're clickable.
+// Design B: two cards on the yellow brand background. Only three things: title, the cards, the address.
+// "Think you can do better?" and the clickable link go in the message text.
+// options.card: "outline" = dark outline + hard shadow on both cards, "orange" = warmer situation card.
 function drawShareSquare(ctx, data, options = {}) {
 	const w = 1080;
 	const h = 1080;
-	const style = options.background || "felt";
-	drawDarkBackground(ctx, w, h, style);
+	drawYellowBackground(ctx, w, h);
 
-	ctx.fillStyle = SHARE_COLORS.yellow;
-	ctx.font = shareFont(78, 900);
+	ctx.fillStyle = SHARE_COLORS.ink;
+	ctx.font = shareFont(76, 900);
 	ctx.textAlign = "center";
 	ctx.textBaseline = "middle";
-	ctx.letterSpacing = "6px";
-	ctx.shadowColor = "rgb(0 0 0 / 35%)";
-	ctx.shadowOffsetY = 6;
-	ctx.fillText("BEST EXCUSE", w / 2, 112);
-	ctx.shadowColor = "transparent";
+	ctx.letterSpacing = "5px";
+	ctx.fillText("🏆 BEST EXCUSE", w / 2, 112);
 	ctx.letterSpacing = "0px";
 
+	const outline = options.card !== "orange";
+	const tone = options.card === "orange" ? "orange" : "yellow";
 	const cardW = 430;
-	drawPlayCard(ctx, { x: 85, y: 240, w: cardW, rotation: -0.09, kind: "situation", label: "Situation", text: data.situation, maxTextSize: 48 });
-	drawPlayCard(ctx, { x: 560, y: 225, w: cardW, rotation: 0.07, label: "Excuse", text: data.excuse, stamp: stampFor(data), maxTextSize: 54 });
+	drawPlayCard(ctx, { x: 85, y: 235, w: cardW, rotation: -0.09, kind: "situation", label: "Situation", text: data.situation, maxTextSize: 48, outline, tone });
+	drawPlayCard(ctx, { x: 560, y: 220, w: cardW, rotation: 0.07, label: "Excuse", text: data.excuse, stamp: stampFor(data), maxTextSize: 54, outline });
 
-	if (options.brand === "url") {
-		drawBrandUrl(ctx, w / 2, 985, 64, data.url);
-	} else {
-		drawLogo(ctx, w / 2, 950, 70, SHARE_COLORS.white, "center");
-	}
+	drawBrandUrl(ctx, w / 2, 990, 66, data.url);
 }
 
 // "[!] PlayExcuseMe.com": the logo and the address in one, for pictures reposted without the message.
 function drawBrandUrl(ctx, cx, cy, size, url) {
-	drawLogo(ctx, cx, cy - size / 2, size, SHARE_COLORS.white, "center", url.replace(/^playexcuseme/i, "PlayExcuseMe"));
+	drawLogo(ctx, cx, cy - size / 2, size, SHARE_COLORS.ink, "center", url.replace(/^playexcuseme/i, "PlayExcuseMe"));
 }
 
 /* ---------- Design C: chat (4:5) — the excuse as a text reply ---------- */
@@ -632,8 +621,7 @@ function drawShareAward(ctx, data) {
 const SHARE_DESIGNS = {
 	story: { width: 1080, height: 1920, draw: drawShareStory },
 	square: { width: 1080, height: 1080, draw: drawShareSquare },
-	squareNavy: { width: 1080, height: 1080, draw: (ctx, data) => drawShareSquare(ctx, data, { background: "navy" }) },
-	squareUrl: { width: 1080, height: 1080, draw: (ctx, data) => drawShareSquare(ctx, data, { brand: "url" }) },
+	squareOrange: { width: 1080, height: 1080, draw: (ctx, data) => drawShareSquare(ctx, data, { card: "orange" }) },
 	chat: { width: 1080, height: 1350, draw: drawShareChat },
 	award: { width: 1080, height: 1350, draw: drawShareAward }
 };
