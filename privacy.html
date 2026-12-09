@@ -20,10 +20,10 @@
 		<p>The person named in the <a href="legal.html">legal notice</a>. Email: <span class="placeholder">[contact email]</span></p>
 
 		<h2>What you type in the game</h2>
-		<p>Your player name, your character and what you write (situations and excuses) are sent <strong>directly from your browser to the other players in your room</strong> (peer-to-peer, using WebRTC). It only exists while the match runs and disappears when everyone closes the game. We don't store it.</p>
+		<p>Your player name, your character and what you write (situations and excuses) are sent between players' browsers using WebRTC through the ExpressTURN relay. The game itself does not store this information after the match.</p>
 
 		<h2>Connecting players</h2>
-		<p>To find each other, browsers use the free PeerJS connection service (0.peerjs.com) and a Google STUN server. They see your IP address and a random room ID while you connect. Because the game is peer-to-peer, the other players in your room can technically see your IP address too, as with any online multiplayer game. Legal basis: running the game you asked to play (Art. 6(1)(b) GDPR) and our legitimate interest in a working game (Art. 6(1)(f) GDPR).</p>
+		<p>To find each other, browsers use the PeerJS connection service (0.peerjs.com) and a TURN relay operated by ExpressTURN (free.expressturn.com). Game connections are configured to use the relay only, so other players receive the relay's network address rather than your direct IP address. PeerJS and ExpressTURN necessarily receive your IP address to provide their services; game traffic is relayed through ExpressTURN. The relay setting can prevent connections on networks that block TURN. Legal basis: running the game you asked to play (Art. 6(1)(b) GDPR) and our legitimate interest in a working game (Art. 6(1)(f) GDPR).</p>
 
 		<h2>Files the game loads from other servers</h2>
 		<p>The page loads fonts from Google Fonts and two small code libraries from unpkg.com and cdn.jsdelivr.net. These services receive your IP address when your browser downloads the files. Legal basis: our legitimate interest in a fast, working website (Art. 6(1)(f) GDPR).</p>

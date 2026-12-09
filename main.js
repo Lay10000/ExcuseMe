@@ -41,9 +41,16 @@ const PEER_OPTIONS = {
 	secure: true,
 	debug: 1,
 	config: {
+		iceTransportPolicy: "relay",
 		iceServers: [
-			{ urls: "stun:stun.l.google.com:19302" }
-			// Add a TURN provider here if a player's network blocks direct WebRTC.
+			{
+				urls: [
+					"turn:free.expressturn.com:3478?transport=udp",
+					"turn:free.expressturn.com:3478?transport=tcp"
+				],
+				username: "000000002112206943",
+				credential: "i6hXAGMqczlYtpBu/HFR01ul7uA="
+			}
 		]
 	}
 };
@@ -603,14 +610,14 @@ function handlePeerError(error) {
 		"server-error": "PeerJS signaling could not be reached. Check the device's network and filtering settings.",
 		webrtc: peerStage === "signaling"
 			? "The WebRTC data channel failed before signaling completed. Check browser support and the device's network policy."
-			: "PeerJS signaling worked, but the WebRTC data channel failed. The iPad's network policy may block peer traffic."
+			: "PeerJS signaling worked, but the relayed WebRTC data channel failed. Check whether the network allows TURN traffic to free.expressturn.com:3478."
 	};
 	const message = error.type === "peer-unavailable"
 		? "That room code isn't online. Check the code and try again."
 		: error.type === "unavailable-id"
 			? "That room code is already in use. Leave and create another room."
 			: error.type === "webrtc"
-				? "PeerJS signaling worked, but the direct connection to the other player failed. Ask IT whether browser WebRTC/STUN traffic can be allowed; this game has no TURN relay."
+				? "PeerJS signaling worked, but the relayed connection to the other player failed. Check whether TURN traffic to free.expressturn.com:3478 is allowed."
 				: descriptions[error.type] || `Peer connection failed (${error.type || "unknown error"}). Check the device network and browser restrictions.`;
 	setConnectionStatus(error.type === "peer-unavailable" ? "Room not found" : "Connection problem", "error");
 	showToast(message, "error");
@@ -681,7 +688,7 @@ async function runDeviceCheck() {
 	}
 	const lines = checks.map(([label, passed]) => `${passed ? "PASS" : "CHECK"}  ${label}`);
 	lines.push("", "This confirms browser support and PeerJS signaling, not a connection to another player.");
-	lines.push("If signaling passes but joining fails on school Wi-Fi, the network may block direct WebRTC/STUN. The no-cost option is to ask IT to allow browser peer traffic; otherwise a TURN relay is needed.");
+	lines.push("Connections use a TURN relay so other players do not receive your direct IP address. If signaling passes but joining fails, the network may block TURN traffic to free.expressturn.com:3478.");
 	result.textContent = lines.join("\n");
 	button.disabled = false;
 	button.textContent = "Check this browser";

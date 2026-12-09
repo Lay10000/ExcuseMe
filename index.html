@@ -4,7 +4,7 @@
 	<meta charset="UTF-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 	<meta name="theme-color" content="#f2ce49">
-	<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://unpkg.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data:; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https://0.peerjs.com wss://0.peerjs.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+	<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://unpkg.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data:; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https://0.peerjs.com wss://0.peerjs.com turn:free.expressturn.com:3478; object-src 'none'; base-uri 'self'; form-action 'self'">
 	<title>Excuse Me! — Party Mode</title>
 	<link rel="preconnect" href="https://fonts.googleapis.com">
 	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -145,7 +145,7 @@
 				</form>
 				<details class="home-help">
 					<summary>Having trouble connecting?</summary>
-					<p>Check browser support and PeerJS signaling. The test cannot verify the direct connection to another player.</p>
+					<p>Check browser support and PeerJS signaling. The test cannot verify the relayed connection to another player.</p>
 					<button id="device-check-button" class="button ghost small" type="button">Check this browser</button>
 					<pre id="device-check-result" class="device-diagnostics" hidden></pre>
 				</details>
