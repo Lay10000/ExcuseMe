@@ -18,12 +18,12 @@ const MAX_PHASE_SECONDS = 120;
 const PHASE_SECONDS_STEP = 5;
 const CARD_VOTE_SECONDS = 12;
 const CARD_READ_DELAY_MS = 1500;
+const PANEL_TRANSITION_DURATION_MS = 260;
 // The host waits at most this long for everyone to finish their ad, so a stuck ad never blocks the match.
 const AD_BREAK_MAX_MS = 45000;
 // A/B test: half the matches show the ad before round 1, the other half before the podium.
 const AD_SLOTS = ["start", "podium"];
 const CARD_STAMP_MS = 1900;
-const BOT_STORYTELLER_DELAY_MS = 2500;
 const REACTION_EMOJIS = ["😂", "💀", "🔥", "👏", "😬", "🤡"];
 const REACTION_COOLDOWN_MS = 2500;
 const STAMP_LABELS = { approved: "Approved", meh: "Meh", busted: "Busted" };
@@ -33,7 +33,7 @@ const BONUS_AVATARS = ["🦖", "🐢", "🦈", "🦩", "🐳", "🦔", "🦦", "
 const ALL_AVATARS = [...AVATARS, ...BONUS_AVATARS];
 const CHARACTER_STORAGE_KEY = "excuseme_character";
 const RANDOM_PLAYER_NAMES = ["Mischief Mouse", "Captain Pickle", "Noodle Wizard", "Sneaky Squirrel", "Bouncy Bean", "Jellybean Knight", "Dizzy Dragon", "Mystery Goose"];
-const BOT_NAMES = ["Mildly Suspicious", "The Excuse Intern", "Captain Alibi", "Definitely Busy", "Calendar Goblin", "Plausible-ish"];
+const BOT_NAMES = ["Mildly Suspicious", "The Excuse Intern", "Captain Alibi", "Definitely Busy", "Calendar Duck", "Straight-ish"];
 const PEER_OPTIONS = {
 	host: "0.peerjs.com",
 	port: 443,
@@ -58,19 +58,27 @@ const PEER_OPTIONS = {
 const SCENARIOS = [
 	"I forgot my mom's birthday and she is already on her way over.",
 	"I accidentally sent my boss a voice note of me practicing my villain laugh.",
-	"I borrowed a neighbor's garden gnome and now it appears to be in charge of my finances.",
-	"I told two different friends I was helping them move at the exact same time.",
-	"I put my phone in the fridge and the milk in my backpack.",
-	"I am three hours late to a party I said I was already at.",
-	"I accidentally replied-all to the entire school with a photo of my lunch.",
-	"I promised to look after a very judgmental parrot for the weekend.",
-	"I got stuck in a revolving door and the building manager knows my name now.",
-	"I showed up to a formal dinner wearing two different shoes and one is squeaking.",
+	"Someone keeps clapping in the middle of the night.",
+	"I told two different friends I was gay.",
+	"I forgot my phone in a naughty club.",
+	"I am three hours late to a make-out session.",
+	"I accidentally sent everyone a photo of my willy billy :(",
+	"I promised to look after a very gay parrot for the weekend.",
+	"I was late to a pizza party.",
+	"My shoes are squeaking",
 	"I ate the clearly labeled office cake before the birthday person arrived.",
-	"I told my group chat I was on the way, but I am still wearing a towel.",
-	"I accidentally joined a neighborhood committee and they made me treasurer.",
-	"I have been arguing with a self-checkout machine for twenty minutes.",
-	"I told my dentist I floss daily and now they want to see my technique."
+	"I'M LATE, AND I AM STILL IN A TOWEL.",
+	"I accidentally joined a secret society.",
+	"I have been kissing a self-checkout machine for twenty minutes.",
+	"I told my dentist I kiss daily and now they want to see my technique.",
+	"I like men",
+	"I'M A BLUE GOLDFISH AAAAAAAAAAA",
+	"My sister thinks I'm cheating on her",
+	"I don't get paid enough >:(",
+	"I had a dream I made out with my cousin",
+	"My wife caught me flirting with my car.",
+	"My wife bought me a bikini",
+	"I saw a Fredric Footbar"
 ];
 
 // Bots answer from the group whose keywords match the situation, mixed with general excuses.
@@ -215,6 +223,7 @@ const BOT_EXCUSE_LIBRARY = [
 ];
 
 const $ = (selector) => document.querySelector(selector);
+const expandablePanelAnimations = new WeakMap();
 const homeView = $("#home-view");
 const inviteView = $("#invite-view");
 const modeView = $("#mode-view");
@@ -264,7 +273,6 @@ let currentCardId = null;
 let cardReadyAt = 0;
 let cardReadyTimeout = null;
 let cardStepTimeout = null;
-let botStorytellerTimeout = null;
 let adBreakTimeout = null;
 let latestBestExcuse = null;
 let shownAdBreakKey = "";
@@ -621,77 +629,6 @@ function handlePeerError(error) {
 				: descriptions[error.type] || `Peer connection failed (${error.type || "unknown error"}). Check the device network and browser restrictions.`;
 	setConnectionStatus(error.type === "peer-unavailable" ? "Room not found" : "Connection problem", "error");
 	showToast(message, "error");
-}
-
-function checkPeerSignaling(timeoutMs = 8000) {
-	return new Promise((resolve) => {
-		let testPeer;
-		let settled = false;
-		const timeoutId = window.setTimeout(() => finish(false, "timeout"), timeoutMs);
-
-		function finish(connected, reason = "") {
-			if (settled) return;
-			settled = true;
-			window.clearTimeout(timeoutId);
-			if (testPeer && !testPeer.destroyed) testPeer.destroy();
-			resolve({ connected, reason });
-		}
-
-		try {
-			testPeer = new window.Peer(undefined, PEER_OPTIONS);
-			testPeer.on("open", () => finish(true));
-			testPeer.on("error", (error) => finish(false, error.type || "connection error"));
-		} catch (error) {
-			console.warn("PeerJS signaling check could not start:", error);
-			finish(false, "could not start");
-		}
-	});
-}
-
-async function runDeviceCheck() {
-	const result = $("#device-check-result");
-	const button = $("#device-check-button");
-	const RTCPeerConnectionClass = window.RTCPeerConnection || window.webkitRTCPeerConnection;
-	button.disabled = true;
-	button.textContent = "Checking…";
-	result.hidden = false;
-	result.textContent = "Checking browser support and PeerJS signaling…";
-	const checks = [
-		["Page served over HTTPS", window.location.protocol === "https:"],
-		["Secure browser context", Boolean(window.isSecureContext)],
-		["PeerJS library loaded", typeof window.Peer === "function"],
-		["WebSocket API available", typeof window.WebSocket === "function"],
-		["WebRTC API available", typeof RTCPeerConnectionClass === "function"],
-		["Browser reports network online", navigator.onLine]
-	];
-	let dataChannelAvailable = false;
-	if (typeof RTCPeerConnectionClass === "function") {
-		let testPeer;
-		try {
-			testPeer = new RTCPeerConnectionClass({ iceServers: [] });
-			const channel = testPeer.createDataChannel("support-check");
-			dataChannelAvailable = Boolean(channel);
-			channel.close();
-		} catch (error) {
-			console.warn("Local WebRTC feature check failed:", error);
-		} finally {
-			if (testPeer) testPeer.close();
-		}
-	}
-	checks.push(["Local WebRTC data channel API", dataChannelAvailable]);
-
-	if (typeof window.Peer === "function" && navigator.onLine) {
-		const signaling = await checkPeerSignaling();
-		checks.push([`PeerJS signaling over WSS${signaling.reason ? ` (${signaling.reason})` : ""}`, signaling.connected]);
-	} else {
-		checks.push(["PeerJS signaling over WSS", false]);
-	}
-	const lines = checks.map(([label, passed]) => `${passed ? "PASS" : "CHECK"}  ${label}`);
-	lines.push("", "This confirms browser support and PeerJS signaling, not a connection to another player.");
-	lines.push("Connections use a TURN relay so other players do not receive your direct IP address. If signaling passes but joining fails, the network may block TURN traffic to free.expressturn.com:3478.");
-	result.textContent = lines.join("\n");
-	button.disabled = false;
-	button.textContent = "Check this browser";
 }
 
 function attachPeerEvents(instance) {
@@ -1261,7 +1198,7 @@ function renderTimer(seconds) {
 
 function renderLobby() {
 	$("#room-settings-button").hidden = !isHost;
-	if (!isHost) setExpandablePanel("room-settings-panel", "room-settings-button", false);
+	if (!isHost) setExpandablePanel("room-settings-panel", "room-settings-button", false, true);
 	$("#room-code").textContent = roomCode || "----";
 	const storytellerMode = game.mode === "storyteller";
 	for (const [buttonId, active] of [["mode-storyteller-setting", storytellerMode], ["mode-random-setting", !storytellerMode]]) {
@@ -1269,7 +1206,6 @@ function renderLobby() {
 		button.setAttribute("aria-pressed", String(active));
 		button.disabled = !isHost;
 	}
-	$("#rounds-setting-row").hidden = storytellerMode;
 	$("#situation-time-setting-row").hidden = !storytellerMode;
 	$("#round-count-display").textContent = game.totalRounds;
 	$("#decrease-rounds-button").disabled = !isHost || game.totalRounds <= 1;
@@ -1340,7 +1276,7 @@ function renderLobby() {
 	const canStart = isHost && hasEnoughPlayers() && game.phase === "lobby";
 	$("#start-game-button").disabled = !canStart;
 	const modeLabel = storytellerMode
-		? "Storyteller mode · one round per player"
+		? `Storyteller mode · ${game.totalRounds} ${game.totalRounds === 1 ? "round" : "rounds"}`
 		: `Random situations · ${game.totalRounds} ${game.totalRounds === 1 ? "round" : "rounds"}`;
 	$("#lobby-hint").textContent = !hasEnoughPlayers()
 		? `${modeLabel}. Invite a friend or add a bot to start.`
@@ -2054,16 +1990,15 @@ function broadcastReaction(emoji) {
 function clearHostTimers() {
 	stopCountdown();
 	window.clearTimeout(cardStepTimeout);
-	window.clearTimeout(botStorytellerTimeout);
 	window.clearTimeout(adBreakTimeout);
 	cardStepTimeout = null;
-	botStorytellerTimeout = null;
 	adBreakTimeout = null;
 }
 
 function drawScenario() {
-	if (!game.scenarioDeck.length) game.scenarioDeck = shuffle(SCENARIOS);
-	return game.scenarioDeck.pop();
+	const scenario = game.scenarioDeck.pop();
+	if (!scenario) throw new Error("The scenario deck ran out before the match ended.");
+	return scenario;
 }
 
 function resetRoundState() {
@@ -2091,11 +2026,12 @@ function startGame() {
 		if (!player.connected) delete game.players[id];
 		else player.score = 0;
 	}
-	game.scenarioDeck = [];
+	game.scenarioDeck = shuffle(SCENARIOS);
 	if (game.mode === "storyteller") {
-		game.storytellerQueue = shuffle(activeRoomPlayers().map((player) => player.id));
-		game.totalRounds = Math.min(MAX_ROUNDS, game.storytellerQueue.length);
-		game.storytellerQueue = game.storytellerQueue.slice(0, game.totalRounds);
+		const storytellers = activeRoomPlayers()
+			.filter((player) => !player.isBot)
+			.map((player) => player.id);
+		game.storytellerQueue = buildStorytellerQueue(storytellers, game.totalRounds);
 	} else {
 		game.storytellerQueue = [];
 	}
@@ -2137,27 +2073,26 @@ function endAdBreak() {
 function startRound() {
 	resetRoundState();
 	if (game.mode === "storyteller") {
-		while (game.storytellerQueue.length >= game.round &&
-			!game.players[game.storytellerQueue[game.round - 1]]?.connected) {
-			game.storytellerQueue.splice(game.round - 1, 1);
-		}
-		game.totalRounds = Math.max(1, game.storytellerQueue.length);
-		if (game.round > game.storytellerQueue.length) {
+		if (game.round > game.totalRounds) {
 			finishMatch();
 			return;
 		}
+		const storytellerId = game.storytellerQueue[game.round - 1];
+		if (!game.players[storytellerId]?.connected || game.players[storytellerId]?.isBot) {
+			const availableStorytellers = activeRoomPlayers()
+				.filter((player) => !player.isBot)
+				.map((player) => player.id);
+			if (!availableStorytellers.length) {
+				finishMatch();
+				return;
+			}
+			const previousStorytellerId = game.storytellerQueue[game.round - 2];
+			const alternatives = availableStorytellers.filter((id) => id !== previousStorytellerId);
+			game.storytellerQueue[game.round - 1] = randomItem(alternatives.length ? alternatives : availableStorytellers);
+		}
 		game.storytellerId = game.storytellerQueue[game.round - 1];
 		game.phase = "prompt";
-		const storyteller = game.players[game.storytellerId];
-		if (storyteller.isBot) {
-			botStorytellerTimeout = window.setTimeout(() => {
-				if (game.phase === "prompt" && game.storytellerId === storyteller.id) {
-					submitPrompt(storyteller.id, drawScenario());
-				}
-			}, BOT_STORYTELLER_DELAY_MS);
-		} else {
-			startPromptTimer();
-		}
+		startPromptTimer();
 	} else {
 		game.storytellerId = null;
 		game.prompt = drawScenario();
@@ -2493,16 +2428,7 @@ function handlePlayerDisconnect(id) {
 	}
 	game.notice = `${name} left the game.`;
 
-	if (game.mode === "storyteller") {
-		const queueIndex = game.storytellerQueue.indexOf(id);
-		if (queueIndex > game.round - 1) {
-			game.storytellerQueue.splice(queueIndex, 1);
-			game.totalRounds = Math.max(game.round, game.storytellerQueue.length);
-		}
-	}
-
 	if ((game.phase === "prompt" || game.phase === "writing") && game.storytellerId === id) {
-		game.storytellerQueue.splice(game.round - 1, 1);
 		const notice = `${name} left, so their turn is skipped.`;
 		startRound();
 		if (game.phase !== "final") {
@@ -2541,6 +2467,20 @@ function shuffle(items) {
 		[shuffled[index], shuffled[other]] = [shuffled[other], shuffled[index]];
 	}
 	return shuffled;
+}
+
+function buildStorytellerQueue(playerIds, rounds) {
+	if (!playerIds.length) return [];
+	const queue = [];
+	while (queue.length < rounds) {
+		const cycle = shuffle(playerIds);
+		if (cycle.length > 1 && queue.length && cycle[0] === queue[queue.length - 1]) {
+			const swapIndex = cycle.findIndex((id) => id !== cycle[0]);
+			[cycle[0], cycle[swapIndex]] = [cycle[swapIndex], cycle[0]];
+		}
+		queue.push(...cycle);
+	}
+	return queue.slice(0, rounds);
 }
 
 function copyText(text) {
@@ -2620,24 +2560,115 @@ function showInviteQr() {
 }
 
 
-function setExpandablePanel(panelId, buttonId, open) {
+function setExpandablePanel(panelId, buttonId, open, immediate = false) {
 	const panel = $(`#${panelId}`);
 	const button = $(`#${buttonId}`);
+	if (panel.dataset.transitioning === "true") {
+		if (!immediate) return;
+		expandablePanelAnimations.get(panel)?.cancel();
+		expandablePanelAnimations.delete(panel);
+		delete panel.dataset.transitioning;
+		panel.style.removeProperty("overflow");
+		button.disabled = false;
+	}
+
+	const isOpen = button.getAttribute("aria-expanded") === "true";
+	if (isOpen === open && panel.hidden === !open) return;
+
 	button.setAttribute("aria-expanded", String(open));
 	panel.setAttribute("aria-hidden", String(!open));
-	if (open) {
-		panel.classList.remove("is-closing");
-		panel.hidden = false;
+	if (immediate || prefersReducedMotion() || typeof panel.animate !== "function") {
+		panel.hidden = !open;
 		return;
 	}
-	if (panel.hidden) return;
-	panel.classList.add("is-closing");
-	window.setTimeout(() => {
-		if (button.getAttribute("aria-expanded") !== "true") {
-			panel.hidden = true;
-			panel.classList.remove("is-closing");
+
+	button.disabled = true;
+	panel.dataset.transitioning = "true";
+	panel.hidden = false;
+	const height = panel.getBoundingClientRect().height;
+	const style = window.getComputedStyle(panel);
+	panel.style.overflow = "hidden";
+	const expandedFrame = {
+		height: `${height}px`,
+		opacity: 1,
+		transform: "translateY(0)",
+		paddingTop: style.paddingTop,
+		paddingBottom: style.paddingBottom,
+		marginTop: style.marginTop,
+		marginBottom: style.marginBottom,
+		borderTopWidth: style.borderTopWidth,
+		borderBottomWidth: style.borderBottomWidth
+	};
+	const collapsedFrame = {
+		height: "0px",
+		opacity: 0,
+		transform: "translateY(-8px)",
+		paddingTop: "0px",
+		paddingBottom: "0px",
+		marginTop: "0px",
+		marginBottom: "0px",
+		borderTopWidth: "0px",
+		borderBottomWidth: "0px"
+	};
+	const animation = panel.animate(
+		open
+			? [collapsedFrame, expandedFrame]
+			: [expandedFrame, collapsedFrame],
+		{
+			duration: PANEL_TRANSITION_DURATION_MS,
+			easing: open ? "cubic-bezier(0.22, 1, 0.36, 1)" : "cubic-bezier(0.4, 0, 1, 1)"
 		}
-	}, prefersReducedMotion() ? 0 : 180);
+	);
+	expandablePanelAnimations.set(panel, animation);
+	animation.onfinish = () => {
+		panel.hidden = !open;
+		panel.style.removeProperty("overflow");
+		expandablePanelAnimations.delete(panel);
+		delete panel.dataset.transitioning;
+		button.disabled = false;
+		animation.cancel();
+	};
+}
+
+function toggleHomeHelp(event) {
+	event.preventDefault();
+	const details = $("#home-help");
+	const summary = $("#home-help-summary");
+	const content = $("#home-help-content");
+	if (details.dataset.transitioning === "true") return;
+
+	const open = !details.open;
+	summary.setAttribute("aria-expanded", String(open));
+	details.dataset.transitioning = "true";
+	if (prefersReducedMotion() || typeof content.animate !== "function") {
+		details.open = open;
+		delete details.dataset.transitioning;
+		return;
+	}
+
+	if (open) details.open = true;
+	const height = content.getBoundingClientRect().height;
+	content.style.overflow = "hidden";
+	const expandedFrame = { height: `${height}px`, opacity: 1, transform: "translateY(0)" };
+	const collapsedFrame = { height: "0px", opacity: 0, transform: "translateY(-8px)" };
+	const animation = content.animate(
+		open ? [collapsedFrame, expandedFrame] : [expandedFrame, collapsedFrame],
+		{
+			duration: PANEL_TRANSITION_DURATION_MS,
+			easing: open ? "cubic-bezier(0.22, 1, 0.36, 1)" : "cubic-bezier(0.4, 0, 1, 1)"
+		}
+	);
+	let settled = false;
+	const finish = () => {
+		if (settled) return;
+		settled = true;
+		content.style.removeProperty("overflow");
+		if (!open) details.open = false;
+		delete details.dataset.transitioning;
+		animation.cancel();
+	};
+	animation.onfinish = finish;
+	animation.oncancel = finish;
 }
 
 function toggleRoomSettings() {
@@ -2662,7 +2693,6 @@ function changeRoundCount(amount) {
 function changeGameMode(mode) {
 	if (!isHost || game.phase !== "lobby" || !GAME_MODES.includes(mode) || game.mode === mode) return;
 	game.mode = mode;
-	if (mode === "random") game.totalRounds = Math.max(1, Math.min(MAX_ROUNDS, game.totalRounds));
 	broadcastState();
 }
 
@@ -2729,7 +2759,7 @@ function leaveRoom(showMessage = true) {
 	lastShownNotice = "";
 	lastReactionAt.clear();
 	renderReactionDock(null);
-	setExpandablePanel("room-settings-panel", "room-settings-button", false);
+	setExpandablePanel("room-settings-panel", "room-settings-button", false, true);
 	for (const connection of peerConnections.values()) {
 		try {
 			connection.close();
@@ -2821,8 +2851,7 @@ playerAvatar.addEventListener("animationend", (event) => {
 randomizeAvatarButton.addEventListener("animationend", (event) => {
 	if (event.animationName === "shuffle-turn") randomizeAvatarButton.classList.remove("is-shuffling");
 });
-brandMark.addEventListener("pointerup", (event) => {
-	if (event.pointerType !== "touch" && event.pointerType !== "pen") return;
+brandMark.addEventListener("click", () => {
 	brandMark.classList.remove("brand-mark-tapping");
 	void brandMark.offsetWidth;
 	brandMark.classList.add("brand-mark-tapping");
@@ -2889,6 +2918,7 @@ $("#confirm-quit-button").addEventListener("click", () => {
 	leaveRoom(false);
 });
 $("#room-settings-button").addEventListener("click", toggleRoomSettings);
+$("#home-help-summary").addEventListener("click", toggleHomeHelp);
 $("#mode-storyteller-setting").addEventListener("click", () => changeGameMode("storyteller"));
 $("#mode-random-setting").addEventListener("click", () => changeGameMode("random"));
 $("#decrease-bots-button").addEventListener("click", removeLastBot);
@@ -2950,7 +2980,6 @@ document.addEventListener("pointerdown", (event) => {
 $("#advance-button").addEventListener("click", advanceMatch);
 $("#exit-room-button").addEventListener("click", () => leaveRoom());
 $("#play-again-button").addEventListener("click", advanceMatch);
-$("#device-check-button").addEventListener("click", runDeviceCheck);
 if (reconnectButton) reconnectButton.addEventListener("click", retrySignaling);
 let refitTimeout = null;
 window.addEventListener("resize", () => {
