@@ -9,15 +9,16 @@
 	<link rel="preconnect" href="https://fonts.googleapis.com">
 	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 	<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-	<link rel="stylesheet" href="styles.css">
-	<script src="motion.js"></script>
-	<script src="loading.js"></script>
+	<!-- Raise the v number with every release, so nobody plays with a mix of old and new files. -->
+	<link rel="stylesheet" href="styles.css?v=5.2">
+	<script src="motion.js?v=5.2"></script>
+	<script src="loading.js?v=5.2"></script>
 	<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" integrity="sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR" crossorigin="anonymous" defer></script>
 	<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js" integrity="sha384-3zSEDfvllQohrq0PHL1fOXJuC/jSOO34H46t6UQfobFOmxE5BpjjaIJY5F2/bMnU" crossorigin="anonymous" defer></script>
-	<script src="filter.js" defer></script>
-	<script src="ads.js" defer></script>
-	<script src="share-image.js" defer></script>
-	<script src="main.js" defer></script>
+	<script src="filter.js?v=5.2" defer></script>
+	<script src="ads.js?v=5.2" defer></script>
+	<script src="share-image.js?v=5.2" defer></script>
+	<script src="main.js?v=5.2" defer></script>
 </head>
 <body>
 	<canvas id="ambient-dots" class="ambient-dots" aria-hidden="true"></canvas>
@@ -169,8 +170,6 @@
 				<ul id="lobby-players" class="player-list" aria-label="Players in room"></ul>
 				<section id="room-settings-panel" class="room-settings" aria-label="Room settings" aria-hidden="true" hidden>
 					<div class="room-settings-content">
-						<h3>Room settings</h3>
-						<p class="room-setting-copy">Only the host can change settings.</p>
 						<div class="room-setting-row" data-room-setting="mode">
 							<span class="field-label">Game mode</span>
 							<div class="mode-toggle" role="group" aria-label="Game mode">
@@ -186,8 +185,6 @@
 								<button id="increase-bots-button" class="button ghost" type="button" aria-label="Add a bot">+</button>
 							</div>
 						</div>
-						<ul id="bot-manager-list" class="bot-manager-list" aria-label="Bots in this room"></ul>
-						<p id="bot-settings-hint" class="status-line"></p>
 						<div id="rounds-setting-row" class="room-setting-row" data-room-setting="rounds">
 							<span class="field-label">Rounds per match</span>
 							<div class="round-stepper">
@@ -197,7 +194,7 @@
 							</div>
 						</div>
 						<div id="situation-time-setting-row" class="room-setting-row" data-room-setting="situation-time">
-							<span class="field-label">Situation timer (seconds)</span>
+							<span class="field-label">Situation timer</span>
 							<div class="round-stepper">
 								<button id="decrease-prompt-seconds-button" class="button ghost" type="button" aria-label="Decrease situation timer">−</button>
 								<output id="prompt-seconds-display" class="round-count-display" aria-live="polite">70</output>
@@ -205,14 +202,13 @@
 							</div>
 						</div>
 						<div class="room-setting-row" data-room-setting="answer-time">
-							<span class="field-label">Answer timer (seconds)</span>
+							<span class="field-label">Answer timer</span>
 							<div class="round-stepper">
 								<button id="decrease-writing-seconds-button" class="button ghost" type="button" aria-label="Decrease answer timer">−</button>
 								<output id="writing-seconds-display" class="round-count-display" aria-live="polite">45</output>
 								<button id="increase-writing-seconds-button" class="button ghost" type="button" aria-label="Increase answer timer">+</button>
 							</div>
 						</div>
-						<p id="room-settings-hint" class="status-line"></p>
 					</div>
 				</section>
 				<div class="lobby-footer">
@@ -241,7 +237,16 @@
 								<span class="card-count" aria-hidden="true"></span>
 							</div>
 						</div>
-						<button class="button play-button" type="submit">Send situation</button>
+						<div class="prompt-actions">
+							<button id="idea-button" class="button secondary-choice idea-button" type="button" aria-label="Give me an idea" title="Give me an idea">
+								<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+									<path d="M9 5h14a4 4 0 0 1 4 4v14a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4V9a4 4 0 0 1 4-4z"></path>
+									<path class="dice-dots" d="M11 11h.01M21 11h.01M16 16h.01M11 21h.01M21 21h.01"></path>
+								</svg>
+								Idea
+							</button>
+							<button class="button play-button" type="submit">Send situation</button>
+						</div>
 					</form>
 					<div id="prompt-waiting" class="stage-wait">
 						<div class="card-slot card-slot--small">

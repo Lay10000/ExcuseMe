@@ -108,8 +108,7 @@ input, textarea {
 	z-index: 1;
 	display: flex;
 	width: 100%;
-	max-width: 820px;
-	width: min(100%, 820px);
+	width: min(100%, var(--shell-width, 820px));
 	min-height: calc(100vh - 32px);
 	min-height: calc(100svh - max(14px, env(safe-area-inset-top)) - max(18px, env(safe-area-inset-bottom)));
 	flex-direction: column;
@@ -416,16 +415,16 @@ input:focus, textarea:focus { border-color: var(--ink); outline: none; box-shado
 	background: var(--color-main-soft);
 }
 .room-settings[hidden] { display: none !important; }
-.room-settings h3 { margin-bottom: 4px; font-family: var(--display-font); font-size: 1.2rem; font-weight: 900; }
-.room-setting-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding-top: 13px; }
-.room-setting-copy { margin-bottom: 0; color: var(--muted); font-size: 0.75rem; line-height: 1.45; }
+.room-setting-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.room-settings-content { display: grid; gap: 11px 30px; }
+@media (min-width: 641px) {
+	.room-settings-content { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.room-setting-row[data-room-setting="mode"] { grid-column: 1 / -1; }
+}
 .round-stepper { display: inline-flex; align-items: center; gap: 9px; }
 .round-stepper .button { width: 44px; min-height: 44px; padding: 0; font-size: 1.15rem; }
 .round-count-display { min-width: 34px; font-size: 1.12rem; font-weight: 900; text-align: center; font-variant-numeric: tabular-nums; }
 .button.settings-button { background: var(--color-main-soft); }
-.bot-manager-list { display: grid; gap: 7px; margin: 12px 0; padding: 0; list-style: none; }
-.bot-manager-item { display: flex; align-items: center; gap: 9px; padding: 8px 9px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
-.bot-manager-name { flex: 1; font-size: 0.8rem; font-weight: 750; }
 
 .round-timer-bar {
 	position: relative;
@@ -613,7 +612,7 @@ textarea.card-text::placeholder { color: rgb(21 42 74 / 38%); }
 
 /* Cards you write on float slowly on their own. */
 .card-slot { display: grid; width: 100%; min-height: 0; flex: 1; place-items: center; container-type: size; perspective: 900px; }
-.card-slot > .play-card, .card-slot > .card-flip { height: min(100cqh, 138cqw, 460px); }
+.card-slot > .play-card, .card-slot > .card-flip { height: min(100cqh, 138cqw, var(--card-cap, 460px)); }
 .card-slot--small { flex: 0 0 auto; height: 150px; }
 .play-card.is-writable {
 	animation: card-idle-shine 7s ease-in-out infinite alternate, card-float 6s ease-in-out infinite;
@@ -654,9 +653,10 @@ textarea.card-text::placeholder { color: rgb(21 42 74 / 38%); }
 .card-back--yellow .card-back-mark { background: var(--paper); }
 .is-thinking { animation: card-thinking 2.6s ease-in-out infinite; }
 
-.locked-stack { display: flex; min-height: 132px; align-items: center; justify-content: center; gap: 12px; }
+.locked-stack { display: flex; max-width: 620px; min-height: 132px; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; }
+.locked-stack.is-crowded { --slot-width: var(--slot-width-crowded, 50px); gap: 9px; }
 .locked-slot {
-	width: 70px;
+	width: var(--slot-width, 70px);
 	transform: rotate(var(--card-rotate));
 	animation: locked-wave 2.4s ease-in-out infinite;
 	animation-delay: calc(var(--stack-index) * -0.3s);
@@ -737,7 +737,7 @@ textarea.card-text::placeholder { color: rgb(21 42 74 / 38%); }
 .card-pile { position: absolute; inset: 0; display: grid; place-items: center; }
 .pile-card {
 	grid-area: 1 / 1;
-	height: min(84cqh, 118cqw, 400px);
+	height: min(84cqh, 118cqw, var(--pile-cap, 400px));
 	box-shadow: inset 0 0 0 1px rgb(21 42 74 / 16%), 0 14px 28px rgb(0 0 0 / 38%);
 	transform: translate(var(--card-x, 0px), var(--card-y, 0px)) rotate(var(--card-rotate));
 }
@@ -818,7 +818,7 @@ textarea.card-text::placeholder { color: rgb(21 42 74 / 38%); }
 .leaderboard-heading { margin-bottom: 14px; text-align: center; }
 .leaderboard { position: relative; min-height: 0; flex: 1; margin: 0 0 14px; padding: 0; list-style: none; container-type: size; }
 .leaderboard-row {
-	--row-h: min(60px, calc((100cqh - (var(--rows) - 1) * 6px) / var(--rows)));
+	--row-h: min(var(--row-cap, 60px), calc((100cqh - (var(--rows) - 1) * 6px) / var(--rows)));
 	position: absolute;
 	top: calc(var(--pos) * (var(--row-h) + 6px));
 	right: 0;
@@ -1131,7 +1131,6 @@ textarea.card-text::placeholder { color: rgb(21 42 74 / 38%); }
 
 @media (max-width: 640px) {
 	#game-view { height: calc(100vh - 158px); height: calc(100svh - 158px); min-height: 440px; padding: 14px 12px; }
-	.mode-toggle { align-self: flex-end; }
 	.vote-button { min-height: 58px; font-size: 1.7rem; }
 	.podium-actions .button { min-height: 50px; }
 }
@@ -1266,8 +1265,16 @@ textarea.card-text::placeholder { color: rgb(21 42 74 / 38%); }
 	.lobby-footer { align-items: stretch; flex-direction: column; }
 	.lobby-footer .button { width: 100%; }
 	.room-code { min-height: 56px; padding: 0 13px; }
-	.room-setting-row { align-items: flex-start; flex-direction: column; }
-	.round-stepper { align-self: flex-end; }
+	.room-setting-row { gap: 8px; }
+	.mode-toggle-button { padding: 0 11px; }
+	.player-list { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 14px 0; }
+	.player { gap: 7px; padding: 8px 9px; }
+	.player-meta--bot { display: none; }
+	.section-head + .subtle { display: none; }
+	.top-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	/* Open settings take the place of the invite part, so the lobby never has to scroll. */
+	#lobby-view:has(#room-settings-panel:not([hidden])) :is(.section-head, .section-head + .subtle, .room-code, .top-actions .button:not(#room-settings-button), .player-list) { display: none; }
+	#lobby-view:has(#room-settings-panel:not([hidden])) .top-actions { grid-template-columns: 1fr; }
 	.form-actions { flex-direction: column; }
 	.form-actions .button { width: 100%; min-height: 48px; flex: 0 0 auto; }
 }
@@ -1311,4 +1318,112 @@ html[data-motion="reduced"] *::after {
 	animation-iteration-count: 1 !important;
 	scroll-behavior: auto !important;
 	transition-duration: 0.01ms !important;
+}
+
+/* ---------- Storyteller: roll an idea ---------- */
+.prompt-actions { display: flex; width: 100%; max-width: 420px; flex: 0 0 auto; gap: 10px; }
+.prompt-actions .play-button { width: auto; min-width: 0; flex: 1; }
+.idea-button { min-height: 54px; flex: 0 0 auto; gap: 8px; }
+.idea-button svg { width: 25px; height: 25px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2.4; }
+.idea-button svg .dice-dots { stroke-width: 4.2; }
+.idea-button.is-rolling svg { animation: idea-roll 520ms cubic-bezier(0.34, 1.56, 0.64, 1); }
+@keyframes idea-roll {
+	from { transform: rotate(0) scale(1); }
+	50% { transform: rotate(200deg) scale(1.25); }
+	to { transform: rotate(360deg) scale(1); }
+}
+
+/* ---------- iPad portrait and other big screens ---------- */
+@media (min-width: 700px) and (min-height: 880px) {
+	:root {
+		--shell-width: 920px;
+		--card-cap: 680px;
+		--pile-cap: 600px;
+		--slot-width: 112px;
+		--slot-width-crowded: 96px;
+		--row-cap: 84px;
+		font-size: 19.5px;
+	}
+	#home-view, #invite-view, .flow-view, .back-navigation { width: min(100%, 620px); }
+	.choice-actions, .join-form { width: min(100%, 440px); }
+	.play-button, .player-name-input, .choice-button, .idea-button, .join-form .code-input { min-height: 66px; }
+	.mode-choice { min-height: 88px; }
+	.card-writer .play-button, #leaderboard-stage .play-button { max-width: 440px; }
+	.prompt-actions { max-width: 520px; }
+	#game-view .round-timer-bar { min-height: 58px; }
+	.vote-button { min-height: 86px; font-size: 2.2rem; }
+	.card-slot--small { height: 230px; }
+	.final-podium { max-width: 660px; }
+	.podium-avatar { font-size: 4rem; }
+	.podium-actions, .button.share-now-button { max-width: 520px; }
+	.podium-actions .button { min-height: 60px; }
+	.reaction-toggle { width: 58px; height: 58px; }
+	.reaction-option { width: 56px; height: 56px; font-size: 1.7rem; }
+	.player-list { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+}
+
+/* ---------- Small phones ---------- */
+@media (max-width: 640px) and (max-height: 720px) {
+	#lobby-view { padding: 14px 14px 13px; }
+	#lobby-view .room-code { min-height: 50px; margin: 8px 0 10px; }
+	#lobby-view .button.small { min-height: 42px; }
+	#lobby-view .player-list { gap: 6px; margin: 10px 0; }
+	#lobby-view .lobby-footer { gap: 9px; padding-top: 10px; }
+	/* Nearly full room: tighter rows, so Start stays on screen. */
+	#lobby-view .player-list:has(.player:nth-child(7)) { gap: 5px; }
+	#lobby-view .player-list:has(.player:nth-child(7)) .player { padding: 3px 8px; }
+	#lobby-view:has(.player:nth-child(7)) #lobby-hint { display: none; }
+	.button.share-now-button { min-height: 66px; margin-top: 10px; padding: 6px 14px; }
+	.share-now-label { font-size: 1.15rem; }
+	.podium-you { margin-top: 9px; }
+	.podium-actions { margin-top: 11px; }
+}
+
+/* ---------- On-screen keyboard open (class set in main.js) ---------- */
+.keyboard-open #game-view {
+	position: fixed;
+	z-index: 20;
+	top: calc(var(--visible-top) + 8px);
+	right: 10px;
+	left: 10px;
+	width: auto;
+	height: calc(var(--visible-height) - 20px);
+	min-height: 0;
+	max-width: 820px;
+	margin: 0 auto;
+	padding: 10px 14px 14px;
+}
+.keyboard-open .stage-hint { display: none; }
+.keyboard-open .topbar, .keyboard-open .back-navigation { visibility: hidden; }
+.keyboard-open .situation-strip, .keyboard-open #game-view .round-timer-bar { margin-bottom: 9px; }
+/* Little room left: the card turns sideways, so there is still space to read what you type. */
+.keyboard-tight #game-view .round-timer-bar { min-height: 36px; }
+.keyboard-tight .situation-strip { padding: 5px 13px 7px; }
+.keyboard-tight .situation-strip .play-card-label, .keyboard-tight .card-slot .play-card-label { display: none; }
+.keyboard-tight .card-writer { gap: 10px; }
+.keyboard-tight .card-slot > .play-card, .keyboard-tight .card-slot > .card-flip { width: min(100%, 520px); height: 100%; aspect-ratio: auto; }
+.keyboard-tight .card-slot .play-card { aspect-ratio: auto; border-radius: 16px; }
+.keyboard-tight .card-slot .card-corner { width: 34px; height: 34px; font-size: 21px; }
+.keyboard-tight .card-slot .card-corner--tl { top: 10px; left: 10px; }
+.keyboard-tight .card-slot .card-corner--br { right: 10px; bottom: 10px; }
+.keyboard-tight .card-slot .card-text { margin: 12px 54px 10px; }
+.keyboard-tight .card-slot .card-count { bottom: 8px; left: 14px; font-size: 13px; }
+.keyboard-tight .card-writer .button { min-height: 46px; }
+
+/* ---------- Landscape: laptops and turned iPads ---------- */
+@media (min-width: 900px) and (max-height: 879px) {
+	/* Quit moves up next to the logo and the vote buttons stand beside the table, so cards get the height. */
+	main.is-room-screen .back-navigation { position: relative; z-index: 2; width: fit-content; align-self: flex-start; margin: -67px 0 13px; }
+	#game-view { height: calc(100svh - 104px); padding: 20px 24px; }
+	#table-stage:not([hidden]) {
+		display: grid;
+		grid-template: "strip strip" auto "table votes" minmax(0, 1fr) "status status" auto / minmax(0, 1fr) 124px;
+		column-gap: 18px;
+	}
+	#table-stage .situation-strip { grid-area: strip; }
+	#table-stage .table-surface { grid-area: table; }
+	#table-stage .vote-bar { grid-area: votes; grid-template-columns: 1fr; grid-template-rows: repeat(3, minmax(0, 1fr)); margin-top: 0; }
+	#table-stage .vote-button--up { order: -1; }
+	#table-stage .vote-button--down { order: 1; }
+	#table-stage .vote-status { grid-area: status; }
 }

@@ -24,6 +24,9 @@ const AD_BREAK_MAX_MS = 45000;
 // A/B test: half the matches show the ad before round 1, the other half before the podium.
 const AD_SLOTS = ["start", "podium"];
 const CARD_STAMP_MS = 1900;
+const BOT_WRITING_GAP_MS = 1800;
+const BOT_WRITING_MAX_MS = 8000;
+const LAST_LOCK_PAUSE_MS = 800;
 const REACTION_EMOJIS = ["😂", "💀", "🔥", "👏", "😬", "🤡"];
 const REACTION_COOLDOWN_MS = 2500;
 const STAMP_LABELS = { approved: "Approved", meh: "Meh", busted: "Busted" };
@@ -78,7 +81,37 @@ const SCENARIOS = [
 	"I had a dream I made out with my cousin",
 	"My wife caught me flirting with my car.",
 	"My wife bought me a bikini",
-	"I saw a Fredric Footbar"
+	"I saw a Fredric Footbar",
+	"I said 'you too' when the waiter told me to enjoy my meal, so I moved to another country.",
+	"My little brother is live streaming and I just walked past in my dinosaur pajamas.",
+	"I waved back at someone who was waving at the person behind me.",
+	"The teacher asked who was humming. It was me. I was the whole orchestra.",
+	"I told everyone I can do a backflip and now there is a crowd.",
+	"I liked a photo from 2014 while stalking my crush's cousin's dog.",
+	"My mic was on during the entire online class.",
+	"I told my grandma I love her soup and now she makes it every single day.",
+	"I got caught practicing my award speech in the school toilet.",
+	"I pretended to be on the phone and then it rang.",
+	"There is a goat in the living room and my parents are home in five minutes.",
+	"I called my teacher 'mom' and she said 'yes, sweetie?'",
+	"I bet my friend's bike in a game of rock paper scissors.",
+	"I said I speak fluent Japanese and now I have to translate at a wedding.",
+	"My homework was clearly written by a robot and it even says 'as an AI' in it.",
+	"I walked into the wrong classroom and stayed for the whole lesson.",
+	"I laughed at a joke I didn't hear and it was not a joke.",
+	"I accidentally adopted 14 pigeons.",
+	"I set the kitchen on fire making cereal.",
+	"I posted 'happy birthday' to my friend. It's their dog's funeral.",
+	"My alarm sound is me screaming and it just went off on the bus.",
+	"I fell asleep in the museum and people started taking photos of me.",
+	"I have been calling my neighbor the wrong name for six years.",
+	"I ordered one banana online and received four hundred.",
+	"The whole family saw my search history at dinner.",
+	"I cut my own hair at 3 AM and school starts in an hour.",
+	"I got banned from the zoo by a penguin.",
+	"I brought a spoon to a snowball fight.",
+	"My group project is due in ten minutes and I thought we were the group that finished.",
+	"I rated my own sandwich one star and the manager wants to talk."
 ];
 
 // Bots answer from the group whose keywords match the situation, mixed with general excuses.
@@ -183,6 +216,46 @@ const BOT_EXCUSE_LIBRARY = [
 		]
 	},
 	{
+		keywords: ["goat", "pigeons", "penguin", "zoo", "bananas", "banana", "goldfish", "animal"],
+		excuses: [
+			"He followed me home and he already has a toothbrush here.",
+			"We made eye contact, and now we are legally family.",
+			"He said he was with me. I panicked and said yes.",
+			"It's an emotional support animal. The emotion is fear.",
+			"In my defense, he started it and he bites."
+		]
+	},
+	{
+		keywords: ["crush", "photo", "liked", "stalking", "posted", "streaming", "mic", "search", "history", "online"],
+		excuses: [
+			"My thumb acts alone. We are not a team.",
+			"I got hacked by someone with my exact personality.",
+			"That was my cat. She's going through something.",
+			"It was a social experiment and you all failed.",
+			"I was holding the phone for a friend. The friend is me."
+		]
+	},
+	{
+		keywords: ["fire", "kitchen", "cereal", "soup", "sandwich", "pizza", "spoon", "meal", "waiter"],
+		excuses: [
+			"The recipe said 'until golden'. It never said where to stop.",
+			"It's called smoky flavor and people pay extra for it.",
+			"I was following a tutorial at double speed.",
+			"The fire was already there, I just introduced it to the cereal.",
+			"I'm not a bad cook, I'm an early volcano."
+		]
+	},
+	{
+		keywords: ["hair", "pajamas", "shoes", "squeaking", "wearing", "backflip", "scream", "screaming", "humming"],
+		excuses: [
+			"It's a limited edition look and you're just not ready.",
+			"I lost a bet against myself.",
+			"That's how they do it in Paris. Probably.",
+			"I pulled a muscle just thinking about it, so it counts.",
+			"It's method acting. I can't tell you for which role."
+		]
+	},
+	{
 		keywords: ["phone", "fridge", "milk", "backpack", "checkout", "machine"],
 		excuses: [
 			"My phone was overheating, so I gave it a little vacation.",
@@ -217,7 +290,19 @@ const BOT_EXCUSE_LIBRARY = [
 			"My brain has too many tabs open.",
 			"I blame the government.",
 			"It was like that when I got here.",
-			"Mercury is in retrograde, so legally it's not my fault."
+			"Mercury is in retrograde, so legally it's not my fault.",
+			"My lawyer is nine years old and he told me to say nothing.",
+			"I thought this was the tutorial level.",
+			"I was raised by very confident geese.",
+			"That wasn't me, that was the free trial version of me.",
+			"I tripped and it all just happened on the way down.",
+			"I did it for the plot.",
+			"A wizard did it. I can't say more, he knows where I live.",
+			"I only have two brain cells and they were on lunch break.",
+			"I was told there would be snacks.",
+			"The voices said no, but the group chat said yes.",
+			"I closed my eyes, so technically I wasn't there.",
+			"I have the confidence of a toddler with scissors."
 		]
 	}
 ];
@@ -274,6 +359,7 @@ let cardReadyAt = 0;
 let cardReadyTimeout = null;
 let cardStepTimeout = null;
 let adBreakTimeout = null;
+let botWritingTimeouts = [];
 let latestBestExcuse = null;
 let shownAdBreakKey = "";
 let leaderboardKey = "";
@@ -1216,9 +1302,6 @@ function renderLobby() {
 	$("#writing-seconds-display").textContent = game.writingSeconds;
 	$("#decrease-writing-seconds-button").disabled = !isHost || game.writingSeconds <= MIN_PHASE_SECONDS;
 	$("#increase-writing-seconds-button").disabled = !isHost || game.writingSeconds >= MAX_PHASE_SECONDS;
-	$("#room-settings-hint").textContent = isHost
-		? "Settings are shared with everyone in the room."
-		: "Room settings are controlled by the host.";
 	const players = activeRoomPlayers();
 	const list = $("#lobby-players");
 	list.replaceChildren();
@@ -1232,8 +1315,8 @@ function renderLobby() {
 		name.className = "player-name";
 		name.textContent = player.name;
 		const meta = document.createElement("span");
-		meta.className = "player-meta";
-		meta.textContent = player.isBot ? "BOT" : player.host ? "HOST" : "READY";
+		meta.className = player.isBot ? "player-meta player-meta--bot" : "player-meta";
+		meta.textContent = player.isBot ? "BOT" : player.host ? "HOST" : "";
 		item.append(avatar, name, meta);
 		list.append(item);
 	}
@@ -1242,37 +1325,6 @@ function renderLobby() {
 	$("#bot-count-display").textContent = `${bots.length} / ${maxBotCount}`;
 	$("#decrease-bots-button").disabled = !isHost || bots.length === 0 || game.phase !== "lobby";
 	$("#increase-bots-button").disabled = !isHost || bots.length >= maxBotCount || game.phase !== "lobby";
-	const botList = $("#bot-manager-list");
-	botList.replaceChildren();
-	if (bots.length === 0) {
-		const empty = document.createElement("li");
-		empty.className = "subtle";
-		empty.textContent = "No bots added yet.";
-		botList.append(empty);
-	}
-	for (const bot of bots) {
-		const item = document.createElement("li");
-		item.className = "bot-manager-item";
-		const avatar = document.createElement("span");
-		avatar.textContent = bot.avatar;
-		const name = document.createElement("span");
-		name.className = "bot-manager-name";
-		name.textContent = bot.name;
-		item.append(avatar, name);
-		if (isHost) {
-			const remove = document.createElement("button");
-			remove.className = "button ghost small";
-			remove.type = "button";
-			remove.textContent = "Remove";
-			remove.setAttribute("aria-label", `Remove bot ${bot.name}`);
-			remove.addEventListener("click", () => removeBot(bot.id));
-			item.append(remove);
-		}
-		botList.append(item);
-	}
-	$("#bot-settings-hint").textContent = isHost
-		? `${bots.length} of ${maxBotCount} possible bots. ${players.length} of ${MAX_PLAYERS} room places used.`
-		: "The host manages bots. Humans and bots share 10 room places.";
 	const canStart = isHost && hasEnoughPlayers() && game.phase === "lobby";
 	$("#start-game-button").disabled = !canStart;
 	const modeLabel = storytellerMode
@@ -1388,7 +1440,7 @@ function updateCardCount(textarea) {
 function fitCardText(element) {
 	if (!element || !element.getClientRects().length) return;
 	const card = element.closest(".play-card");
-	const maxSize = Math.max(15, Math.min(30, Math.round((card?.clientWidth || 260) / 10.5)));
+	const maxSize = Math.max(15, Math.min(44, Math.round((card?.clientWidth || 260) / 10.5)));
 	const minSize = 12;
 	let size = maxSize;
 	element.style.fontSize = `${size}px`;
@@ -1452,6 +1504,7 @@ function renderWritingStage(state, phaseChanged) {
 function renderLockedStack(count, total) {
 	const stack = $("#locked-stack");
 	const slots = Math.max(count, total);
+	stack.classList.toggle("is-crowded", slots > 4);
 	while (stack.children.length > slots) stack.lastElementChild.remove();
 	while (stack.children.length < slots) {
 		const index = stack.children.length;
@@ -1933,6 +1986,10 @@ function rewardSharing() {
 /* ---------- Emoji reactions ---------- */
 
 function renderReactionDock(state) {
+	// A locked or hidden text field never reports that it lost focus, so check the keyboard layout here too.
+	const field = document.activeElement;
+	if (field?.matches?.("textarea.card-text") && (field.disabled || !field.getClientRects().length)) field.blur();
+	if (document.documentElement.classList.contains("keyboard-open")) updateKeyboardLayout();
 	const writingNow = state && (
 		(state.phase === "prompt" && myPeerId === state.storytellerId) ||
 		(state.phase === "writing" && myPeerId !== state.storytellerId && !state.iSubmitted)
@@ -1991,6 +2048,8 @@ function clearHostTimers() {
 	stopCountdown();
 	window.clearTimeout(cardStepTimeout);
 	window.clearTimeout(adBreakTimeout);
+	botWritingTimeouts.forEach((timeoutId) => window.clearTimeout(timeoutId));
+	botWritingTimeouts = [];
 	cardStepTimeout = null;
 	adBreakTimeout = null;
 }
@@ -2072,11 +2131,14 @@ function endAdBreak() {
 
 function startRound() {
 	resetRoundState();
-	if (game.mode === "storyteller") {
-		if (game.round > game.totalRounds) {
-			finishMatch();
-			return;
-		}
+	// Playing alone, you would tell every situation and never get to write an excuse or score.
+	// So solo players answer a surprise situation in every other round.
+	const soloExcuseRound = currentHumanCount() === 1 && game.round % 2 === 1;
+	if (game.mode === "storyteller" && game.round > game.totalRounds) {
+		finishMatch();
+		return;
+	}
+	if (game.mode === "storyteller" && !soloExcuseRound) {
 		const storytellerId = game.storytellerQueue[game.round - 1];
 		if (!game.players[storytellerId]?.connected || game.players[storytellerId]?.isBot) {
 			const availableStorytellers = activeRoomPlayers()
@@ -2136,19 +2198,19 @@ function beginWriting() {
 	game.phase = "writing";
 	game.submissions = [];
 	game.drafts = {};
-	addBotSubmissions();
+	scheduleBotSubmissions();
 	startCountdown(game.writingSeconds, finishWritingPhase);
 }
 
 function createBotExcuse(prompt, usedExcuses) {
 	const promptWords = new Set(prompt.toLowerCase().match(/[a-z']+/g) || []);
 	const generalGroup = BOT_EXCUSE_LIBRARY[BOT_EXCUSE_LIBRARY.length - 1];
-	const matchingGroup = BOT_EXCUSE_LIBRARY.find((entry) =>
-		entry.keywords.some((keyword) => promptWords.has(keyword))
-	);
+	const matchingExcuses = BOT_EXCUSE_LIBRARY
+		.filter((entry) => entry.keywords.some((keyword) => promptWords.has(keyword)))
+		.flatMap((entry) => entry.excuses);
 	// Mostly answer on topic, sometimes with a general excuse so the bots don't feel predictable.
-	const group = matchingGroup && Math.random() < 0.6 ? matchingGroup : generalGroup;
-	let availableExcuses = group.excuses.filter((excuse) => !usedExcuses.has(excuse));
+	const pool = matchingExcuses.length && Math.random() < 0.7 ? matchingExcuses : generalGroup.excuses;
+	let availableExcuses = pool.filter((excuse) => !usedExcuses.has(excuse));
 	if (availableExcuses.length === 0) {
 		availableExcuses = [...new Set(BOT_EXCUSE_LIBRARY.flatMap((entry) => entry.excuses))]
 			.filter((excuse) => !usedExcuses.has(excuse));
@@ -2159,19 +2221,19 @@ function createBotExcuse(prompt, usedExcuses) {
 	return excuse;
 }
 
-function addBotSubmissions() {
+/* Bots lock in one after another, like real players, so the waiting screen has something to show. */
+function scheduleBotSubmissions() {
 	const usedExcuses = new Set();
-	for (const bot of activeRoomPlayers().filter((player) => player.isBot && player.id !== game.storytellerId)) {
-		game.submissions.push({
-			id: makeId(),
-			authorId: bot.id,
-			text: cleanText(createBotExcuse(game.prompt, usedExcuses), EXCUSE_MAX_LENGTH)
-		});
-	}
+	const bots = shuffle(activeRoomPlayers().filter((player) => player.isBot && player.id !== game.storytellerId));
+	const gap = Math.min(BOT_WRITING_GAP_MS, BOT_WRITING_MAX_MS / Math.max(1, bots.length));
+	bots.forEach((bot, index) => {
+		const excuse = createBotExcuse(game.prompt, usedExcuses);
+		botWritingTimeouts.push(window.setTimeout(() => submitExcuse(bot.id, excuse), gap * (index + 0.6 + Math.random() * 0.6)));
+	});
 }
 
 function allWritersSubmitted() {
-	const writers = activePlayerIds().filter((id) => id !== game.storytellerId);
+	const writers = writerIds();
 	return writers.length > 0 && writers.every((id) => game.submissions.some((submission) => submission.authorId === id));
 }
 
@@ -2184,7 +2246,8 @@ function submitExcuse(playerId, text) {
 	game.submissions.push({ id: makeId(), authorId: playerId, text: cleaned });
 	game.notice = "";
 	broadcastState();
-	if (allWritersSubmitted()) beginTable();
+	// A short pause, so everyone sees the last card lock in before the table opens.
+	if (allWritersSubmitted()) cardStepTimeout = window.setTimeout(beginTable, LAST_LOCK_PAUSE_MS);
 }
 
 function finishWritingPhase() {
@@ -2577,6 +2640,7 @@ function setExpandablePanel(panelId, buttonId, open, immediate = false) {
 
 	button.setAttribute("aria-expanded", String(open));
 	panel.setAttribute("aria-hidden", String(!open));
+	if (panelId === "room-settings-panel") button.textContent = open ? "Close settings" : "Room settings";
 	if (immediate || prefersReducedMotion() || typeof panel.animate !== "function") {
 		panel.hidden = !open;
 		return;
@@ -2717,11 +2781,13 @@ function addBot() {
 	const existingNames = new Set(Object.values(game.players).map((player) => player.name));
 	const availableNames = BOT_NAMES.filter((name) => !existingNames.has(name));
 	const baseName = availableNames.length ? randomItem(availableNames) : `Excuse Bot ${currentPlayerCount()}`;
+	const usedAvatars = new Set(activeRoomPlayers().map((player) => player.avatar));
+	const freeAvatars = ALL_AVATARS.filter((avatar) => !usedAvatars.has(avatar));
 	const id = `bot-${makeId()}`;
 	game.players[id] = {
 		id,
 		name: baseName,
-		avatar: randomItem(AVATARS),
+		avatar: randomItem(freeAvatars.length ? freeAvatars : AVATARS),
 		score: 0,
 		connected: true,
 		host: false,
@@ -2952,6 +3018,46 @@ for (const [textarea, kind] of [[situationInput, "prompt"], [excuseInput, "excus
 		else $("#submit-excuse-button").click();
 	});
 }
+/* Stuck storytellers can roll a situation and edit it or send it as it is. */
+let ideaDeck = [];
+$("#idea-button").addEventListener("pointerdown", (event) => event.preventDefault());
+$("#idea-button").addEventListener("click", () => {
+	if (!ideaDeck.length) ideaDeck = shuffle(SCENARIOS);
+	situationInput.value = ideaDeck.pop();
+	situationInput.dispatchEvent(new Event("input", { bubbles: true }));
+	const button = $("#idea-button");
+	button.classList.remove("is-rolling");
+	void button.offsetWidth;
+	button.classList.add("is-rolling");
+});
+
+/* Phones and iPads lay the keyboard over the page without resizing it. While it is open,
+   the game panel shrinks to the part of the screen that is still visible. */
+function applyKeyboardLayout(visibleHeight, offsetTop) {
+	const root = document.documentElement;
+	const field = document.activeElement;
+	const typingOnCard = field?.matches?.("textarea.card-text") && !field.disabled && field.getClientRects().length > 0;
+	const open = Boolean(typingOnCard) && window.innerHeight - visibleHeight > 140;
+	root.classList.toggle("keyboard-open", open);
+	root.classList.toggle("keyboard-tight", open && visibleHeight < 620);
+	if (open) {
+		root.style.setProperty("--visible-height", `${Math.round(visibleHeight)}px`);
+		root.style.setProperty("--visible-top", `${Math.round(offsetTop)}px`);
+	}
+	window.requestAnimationFrame(refitVisibleCards);
+}
+function updateKeyboardLayout() {
+	if (window.visualViewport) applyKeyboardLayout(window.visualViewport.height, window.visualViewport.offsetTop);
+}
+if (window.visualViewport) {
+	window.visualViewport.addEventListener("resize", updateKeyboardLayout);
+	window.visualViewport.addEventListener("scroll", updateKeyboardLayout);
+	for (const textarea of [situationInput, excuseInput]) {
+		textarea.addEventListener("focus", updateKeyboardLayout);
+		textarea.addEventListener("blur", updateKeyboardLayout);
+	}
+}
+
 document.querySelectorAll(".vote-button").forEach((button) => {
 	button.addEventListener("click", () => castVote(button.dataset.vote));
 });
