@@ -36,7 +36,7 @@ const BONUS_AVATARS = ["🦖", "🐢", "🦈", "🦩", "🐳", "🦔", "🦦", "
 const ALL_AVATARS = [...AVATARS, ...BONUS_AVATARS];
 const CHARACTER_STORAGE_KEY = "excuseme_character";
 const RANDOM_PLAYER_NAMES = ["Mischief Mouse", "Captain Pickle", "Noodle Wizard", "Sneaky Squirrel", "Bouncy Bean", "Jellybean Knight", "Dizzy Dragon", "Mystery Goose"];
-const BOT_NAMES = ["Mildly Suspicious", "The Excuse Intern", "Captain Alibi", "Definitely Busy", "Calendar Duck", "Straight-ish"];
+const BOT_NAMES = ["Mildly Suspicious", "The Excuse Intern", "Captain Alibi", "Definitely Busy", "Calendar Duck", "Plausible-ish"]; // was "Straight-ish"
 const PEER_OPTIONS = {
 	host: "0.peerjs.com",
 	port: 443,
@@ -59,26 +59,35 @@ const PEER_OPTIONS = {
 };
 
 const SCENARIOS = [
+	// Switched off to keep the game clean for AdSense and CrazyGames. Remove the // to bring one back.
+	// "I told two different friends I was gay.",
+	// "I forgot my phone in a naughty club.",
+	// "I am three hours late to a make-out session.",
+	// "I accidentally sent everyone a photo of my willy billy :(",
+	// "I promised to look after a very gay parrot for the weekend.",
+	// "I told my dentist I kiss daily and now they want to see my technique.",
+	// "I like men",
+	// "My sister thinks I'm cheating on her",
+	// "I had a dream I made out with my cousin",
+	"I told two different friends I was their only friend, and now they've met.",
+	"I forgot my phone at the enemy's house during a heist.",
+	"I am three hours late to a party I said I was already at.",
+	"I accidentally sent everyone a photo of my foot. With a caption.",
+	"I promised to look after a very judgmental parrot and now it knows everything.",
+	"I told my dentist I floss daily and now they want to see my technique.",
+	"I told everyone I have a twin and now they want to meet both of us.",
+	"My sister found out I've been charging her friends to enter our house.",
 	"I forgot my mom's birthday and she is already on her way over.",
 	"I accidentally sent my boss a voice note of me practicing my villain laugh.",
 	"Someone keeps clapping in the middle of the night.",
-	"I told two different friends I was gay.",
-	"I forgot my phone in a naughty club.",
-	"I am three hours late to a make-out session.",
-	"I accidentally sent everyone a photo of my willy billy :(",
-	"I promised to look after a very gay parrot for the weekend.",
 	"I was late to a pizza party.",
 	"My shoes are squeaking",
 	"I ate the clearly labeled office cake before the birthday person arrived.",
 	"I'M LATE, AND I AM STILL IN A TOWEL.",
 	"I accidentally joined a secret society.",
 	"I have been kissing a self-checkout machine for twenty minutes.",
-	"I told my dentist I kiss daily and now they want to see my technique.",
-	"I like men",
 	"I'M A BLUE GOLDFISH AAAAAAAAAAA",
-	"My sister thinks I'm cheating on her",
 	"I don't get paid enough >:(",
-	"I had a dream I made out with my cousin",
 	"My wife caught me flirting with my car.",
 	"My wife bought me a bikini",
 	"I saw a Fredric Footbar",
@@ -3018,19 +3027,6 @@ for (const [textarea, kind] of [[situationInput, "prompt"], [excuseInput, "excus
 		else $("#submit-excuse-button").click();
 	});
 }
-/* Stuck storytellers can roll a situation and edit it or send it as it is. */
-let ideaDeck = [];
-$("#idea-button").addEventListener("pointerdown", (event) => event.preventDefault());
-$("#idea-button").addEventListener("click", () => {
-	if (!ideaDeck.length) ideaDeck = shuffle(SCENARIOS);
-	situationInput.value = ideaDeck.pop();
-	situationInput.dispatchEvent(new Event("input", { bubbles: true }));
-	const button = $("#idea-button");
-	button.classList.remove("is-rolling");
-	void button.offsetWidth;
-	button.classList.add("is-rolling");
-});
-
 /* Phones and iPads lay the keyboard over the page without resizing it. While it is open,
    the game panel shrinks to the part of the screen that is still visible. */
 function applyKeyboardLayout(visibleHeight, offsetTop) {
