@@ -325,6 +325,7 @@ const hostModeView = $("#host-mode-view");
 const joinView = $("#join-view");
 const lobbyView = $("#lobby-view");
 const gameView = $("#game-view");
+const dailyView = $("#daily-view");
 const mainView = $("main");
 const backNavigation = $("#back-navigation");
 const connectionLabel = $("#connection-label");
@@ -517,12 +518,15 @@ function showView(view) {
 	joinView.hidden = view !== "join";
 	lobbyView.hidden = view !== "lobby";
 	gameView.hidden = view !== "game";
+	dailyView.hidden = view !== "daily";
+	// daily.js loads after this file, so it may not be there yet.
+	if (view === "home" && typeof renderDailyButton === "function") renderDailyButton();
 	backNavigation.hidden = view === "home";
 	backButton.hidden = view === "home";
 	const quitMode = view === "game";
 	backButton.classList.toggle("quit-mode", quitMode);
 	backButton.querySelector("span").textContent = quitMode ? "QUIT" : "BACK";
-	mainView.classList.toggle("is-room-screen", view === "lobby" || view === "game");
+	mainView.classList.toggle("is-room-screen", view === "lobby" || view === "game" || view === "daily");
 	const focusTarget = view === "mode"
 		? $("#mode-view h1")
 		: view === "host-mode"
@@ -1915,34 +1919,39 @@ let sharePicture = null;
 /* The picture is drawn as soon as the podium shows. Phones only open the share menu
    right after a tap, so the tap must not wait for the drawing. */
 function prepareSharePicture() {
-	sharePicture = null;
-	if (!latestBestExcuse) return;
-	const data = latestBestExcuse;
-	const job = renderShareImage("square", {
-		...data,
+	sharePicture = latestBestExcuse && createSharePicture("square", {
+		...latestBestExcuse,
 		url: SHARE_SITE_URL.replace(/^https?:\/\//, ""),
 		tone: SHARE_CARD_TONE
-	})
+	}, "best-excuse.png");
+}
+
+// Starts drawing at once. "job" is the promise; "file" and "blob" appear when the picture is ready.
+function createSharePicture(design, data, fileName) {
+	const picture = { fileName };
+	picture.job = renderShareImage(design, data)
 		.then((canvas) => new Promise((resolve) => canvas.toBlob(resolve, "image/png")))
 		.then((blob) => {
 			if (!blob) throw new Error("The share picture could not be drawn.");
-			const ready = { blob, file: new File([blob], "best-excuse.png", { type: "image/png" }) };
-			if (latestBestExcuse === data && sharePicture?.job === job) Object.assign(sharePicture, ready);
-			return ready;
+			picture.blob = blob;
+			picture.file = new File([blob], fileName, { type: "image/png" });
 		});
-	sharePicture = { job };
-	job.catch((error) => console.warn("Share picture failed:", error));
+	picture.job.catch((error) => console.warn("Share picture failed:", error));
+	return picture;
 }
 
 async function shareBestExcuse() {
 	if (!latestBestExcuse) return;
-	const button = $("#share-button");
-	const message = `Best excuse of the match.😂 Think you can do better?\n${SHARE_SITE_URL}`;
 	if (!sharePicture) prepareSharePicture();
+	const message = `Best excuse of the match.😂 Think you can do better?\n${SHARE_SITE_URL}`;
+	await sharePictureWithMessage($("#share-button"), sharePicture, message, "share");
+}
+
+async function sharePictureWithMessage(button, picture, message, eventName) {
 	button.disabled = true;
 	try {
 		// Use the ready picture at once; only wait if it is still being drawn.
-		const picture = sharePicture.file ? sharePicture : await sharePicture.job;
+		if (!picture.file) await picture.job;
 		const canShareFile = Boolean(navigator.canShare?.({ files: [picture.file] }));
 		if (canShareFile) {
 			await navigator.share({ files: [picture.file], text: message });
@@ -1950,15 +1959,15 @@ async function shareBestExcuse() {
 			// Some phone browsers (like Firefox) can only share text. Open the share menu first,
 			// and save the picture only after it closes, so two popups never fight.
 			await navigator.share({ text: message });
-			downloadBlob(picture.blob, "best-excuse.png");
+			downloadBlob(picture.blob, picture.fileName);
 			showToast("This browser can't share pictures, so we saved it for you. Add it to your chat!", "success");
 		} else {
 			// Computers usually can't share pictures: save it and copy the message instead.
-			downloadBlob(picture.blob, "best-excuse.png");
+			downloadBlob(picture.blob, picture.fileName);
 			await copyText(message);
 			showToast("Picture saved and message copied. Paste it in any chat!", "success");
 		}
-		trackEvent("share", { unlocked: charactersUnlocked ? "before" : "now", files: canShareFile ? "yes" : "no" });
+		trackEvent(eventName, { unlocked: charactersUnlocked ? "before" : "now", files: canShareFile ? "yes" : "no" });
 		rewardSharing();
 	} catch (error) {
 		if (error?.name !== "AbortError") {
@@ -2892,7 +2901,7 @@ function navigateBack() {
 		showView("mode");
 		return;
 	}
-	if (currentView === "invite") {
+	if (currentView === "invite" || currentView === "daily") {
 		showView("home");
 		return;
 	}

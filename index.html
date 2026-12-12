@@ -10,15 +10,16 @@
 	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 	<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 	<!-- Raise the v number with every release, so nobody plays with a mix of old and new files. -->
-	<link rel="stylesheet" href="styles.css?v=5.3">
-	<script src="motion.js?v=5.3"></script>
-	<script src="loading.js?v=5.3"></script>
+	<link rel="stylesheet" href="styles.css?v=6.0">
+	<script src="motion.js?v=6.0"></script>
+	<script src="loading.js?v=6.0"></script>
 	<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" integrity="sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR" crossorigin="anonymous" defer></script>
 	<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js" integrity="sha384-3zSEDfvllQohrq0PHL1fOXJuC/jSOO34H46t6UQfobFOmxE5BpjjaIJY5F2/bMnU" crossorigin="anonymous" defer></script>
-	<script src="filter.js?v=5.3" defer></script>
-	<script src="ads.js?v=5.3" defer></script>
-	<script src="share-image.js?v=5.3" defer></script>
-	<script src="main.js?v=5.3" defer></script>
+	<script src="filter.js?v=6.0" defer></script>
+	<script src="ads.js?v=6.0" defer></script>
+	<script src="share-image.js?v=6.0" defer></script>
+	<script src="main.js?v=6.0" defer></script>
+	<script src="daily.js?v=6.0" defer></script>
 </head>
 <body>
 	<canvas id="ambient-dots" class="ambient-dots" aria-hidden="true"></canvas>
@@ -74,9 +75,60 @@
 					<label class="sr-only" for="nickname">Your name (leave blank for a random name)</label>
 					<input id="nickname" class="player-name-input" maxlength="18" autocomplete="nickname" placeholder="Your name (optional)">
 					<button id="play-button" class="button play-button" type="button">Play</button>
+					<button id="daily-button" class="button daily-button" type="button">
+						<span>Excuse of the Day</span>
+						<span id="daily-button-streak" class="streak-pill" hidden><svg class="flame-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12.6 2c.6 3.4-1 5-2.7 6.9C8.3 10.7 6 12.700 6 16a6 6 0 0 0 12 0c0-2.300-1-4.200-2.200-5.700-.3 1.400-.9 2.300-1.900 2.900.5-4-.1-8.100-1.300-11.200Z"></path><path class="flame-core" d="M12.200 13.500c.2 1.500-2.200 2.300-2.200 4.400a2 2 0 0 0 4 0c0-1.700-.8-3.200-1.800-4.400Z"></path></svg><span id="daily-button-count"></span></span>
+					</button>
 					<p class="play-disclaimer">This game is purely satirical. Nothing here should be taken seriously.</p>
 					<p class="legal-links"><a href="privacy.html">Privacy</a> · <a href="legal.html">Legal notice</a></p>
 					<!-- <p class="age-rating">16+ · Mature humor and player-written content.</p> -->
+				</div>
+			</section>
+
+			<section id="daily-view" class="card view" aria-labelledby="daily-title" hidden>
+				<div class="daily-head">
+					<h2 id="daily-title">Excuse of the Day</h2>
+					<span id="daily-streak" class="streak-pill" hidden><svg class="flame-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12.6 2c.6 3.4-1 5-2.7 6.9C8.3 10.7 6 12.700 6 16a6 6 0 0 0 12 0c0-2.300-1-4.200-2.200-5.700-.3 1.400-.9 2.300-1.900 2.900.5-4-.1-8.100-1.300-11.200Z"></path><path class="flame-core" d="M12.200 13.500c.2 1.500-2.200 2.300-2.200 4.400a2 2 0 0 0 4 0c0-1.700-.8-3.200-1.800-4.400Z"></path></svg><span id="daily-streak-text"></span></span>
+				</div>
+				<div class="situation-strip">
+					<span class="play-card-label">Today everyone answers this</span>
+					<p id="daily-situation" class="situation-strip-text"></p>
+				</div>
+				<div id="daily-writer" class="card-writer">
+					<div class="card-slot">
+						<div class="play-card excuse-card is-writable">
+							<span class="card-corner card-corner--tl" aria-hidden="true">!</span>
+							<span class="card-corner card-corner--br" aria-hidden="true">!</span>
+							<span class="play-card-label">Your excuse</span>
+							<label class="sr-only" for="daily-input">Your excuse</label>
+							<textarea id="daily-input" class="card-text" maxlength="150" placeholder="Make it sound as absurd as possible…"></textarea>
+							<span class="card-count" aria-hidden="true"></span>
+						</div>
+					</div>
+					<button id="daily-lock-button" class="button play-button" type="button">Lock it in</button>
+				</div>
+				<div id="daily-done" class="card-writer" hidden>
+					<div class="card-slot">
+						<div class="play-card excuse-card daily-card">
+							<span class="card-corner card-corner--tl" aria-hidden="true">!</span>
+							<span class="card-corner card-corner--br" aria-hidden="true">!</span>
+							<span class="play-card-label">Your excuse</span>
+							<p id="daily-excuse" class="card-text"></p>
+							<span id="daily-author" class="daily-author"></span>
+						</div>
+					</div>
+					<button id="daily-share-button" class="button share-now-button" type="button">
+						<span class="share-now-label">
+							<svg class="share-now-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+								<path d="M12 3v12M7.5 7.5 12 3l4.5 4.5"></path>
+								<path d="M8 11H6.5A1.5 1.5 0 0 0 5 12.5v6A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5v-6a1.5 1.5 0 0 0-1.5-1.5H16"></path>
+							</svg>
+							Challenge your friends
+						</span>
+						<span id="daily-reward-hint" class="share-now-hint">and unlock all characters</span>
+					</button>
+					<button id="daily-play-button" class="button ghost" type="button">Play a full game</button>
+					<p id="daily-next" class="stage-hint"></p>
 				</div>
 			</section>
 

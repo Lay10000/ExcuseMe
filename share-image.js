@@ -526,6 +526,23 @@ function drawShareSquare(ctx, data, options = {}) {
 }
 
 // "[!] PlayExcuseMe.com": the logo and the address in one, for pictures reposted without the message.
+/* Excuse of the Day: same layout, but the streak is the headline and there is no winner's crown. */
+function drawShareDaily(ctx, data) {
+	const w = 1080;
+	drawYellowBackground(ctx, w, 1080);
+	ctx.fillStyle = SHARE_COLORS.ink;
+	ctx.font = shareFont(76, 900);
+	ctx.textAlign = "center";
+	ctx.textBaseline = "middle";
+	ctx.letterSpacing = "3px";
+	ctx.fillText(data.streak > 1 ? `🔥 ${data.streak} DAY STREAK` : "EXCUSE OF THE DAY", w / 2, 112);
+	ctx.letterSpacing = "0px";
+	const author = `${data.authorAvatar || ""} ${data.authorName || ""}`.trim();
+	drawPlayCard(ctx, { x: 85, y: 235, w: 430, rotation: -0.09, kind: "situation", label: "Situation", text: data.situation, maxTextSize: 48, tone: data.tone || "dark" });
+	drawPlayCard(ctx, { x: 560, y: 220, w: 430, rotation: 0.07, label: "My excuse", text: data.excuse, author, maxTextSize: 54 });
+	drawBrandUrl(ctx, w / 2, 990, 66, data.url);
+}
+
 function drawBrandUrl(ctx, cx, cy, size, url) {
 	drawLogo(ctx, cx, cy - size / 2, size, SHARE_COLORS.ink, "center", url.replace(/^playexcuseme/i, "PlayExcuseMe"));
 }
@@ -722,6 +739,7 @@ function drawShareAward(ctx, data) {
 const SHARE_DESIGNS = {
 	story: { width: 1080, height: 1920, draw: drawShareStory },
 	square: { width: 1080, height: 1080, draw: drawShareSquare },
+	daily: { width: 1080, height: 1080, draw: drawShareDaily },
 	squareGold: { width: 1080, height: 1080, draw: (ctx, data) => drawShareSquare(ctx, data, { tone: "gold" }) },
 	chat: { width: 1080, height: 1350, draw: drawShareChat },
 	award: { width: 1080, height: 1350, draw: drawShareAward }

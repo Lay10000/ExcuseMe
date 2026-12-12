@@ -491,7 +491,7 @@ input:focus, textarea:focus { border-color: var(--ink); outline: none; box-shado
 .mode-toggle-button:disabled { cursor: default; }
 
 /* ---------- Game screen frame ---------- */
-#game-view {
+#game-view, #daily-view:not([hidden]) {
 	display: flex;
 	height: calc(100vh - 168px);
 	height: calc(100svh - 168px);
@@ -1130,7 +1130,7 @@ textarea.card-text::placeholder { color: rgb(21 42 74 / 38%); }
 }
 
 @media (max-width: 640px) {
-	#game-view { height: calc(100vh - 158px); height: calc(100svh - 158px); min-height: 440px; padding: 14px 12px; }
+	#game-view, #daily-view:not([hidden]) { height: calc(100vh - 158px); height: calc(100svh - 158px); min-height: 440px; padding: 14px 12px; }
 	.vote-button { min-height: 58px; font-size: 1.7rem; }
 	.podium-actions .button { min-height: 50px; }
 }
@@ -1366,7 +1366,7 @@ html[data-motion="reduced"] *::after {
 }
 
 /* ---------- On-screen keyboard open (class set in main.js) ---------- */
-.keyboard-open #game-view {
+.keyboard-open #game-view, .keyboard-open #daily-view:not([hidden]) {
 	position: fixed;
 	z-index: 20;
 	top: calc(var(--visible-top) + 8px);
@@ -1400,7 +1400,7 @@ html[data-motion="reduced"] *::after {
 @media (min-width: 900px) and (max-height: 879px) {
 	/* Quit moves up next to the logo and the vote buttons stand beside the table, so cards get the height. */
 	main.is-room-screen .back-navigation { position: relative; z-index: 2; width: fit-content; align-self: flex-start; margin: -67px 0 13px; }
-	#game-view { height: calc(100svh - 104px); padding: 20px 24px; }
+	#game-view, #daily-view:not([hidden]) { height: calc(100svh - 104px); padding: 20px 24px; }
 	#table-stage:not([hidden]) {
 		display: grid;
 		grid-template: "strip strip" auto "table votes" minmax(0, 1fr) "status status" auto / minmax(0, 1fr) 124px;
@@ -1413,3 +1413,53 @@ html[data-motion="reduced"] *::after {
 	#table-stage .vote-button--down { order: 1; }
 	#table-stage .vote-status { grid-area: status; }
 }
+
+/* ---------- Excuse of the Day ---------- */
+.streak-pill { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 4px; padding: 4px 11px 4px 7px; border-radius: 999px; background: var(--ink); color: #fff8df; font-size: 0.9rem; font-weight: 900; font-variant-numeric: tabular-nums; }
+.streak-pill[hidden] { display: none; }
+.flame-icon { width: 1.4em; height: 1.4em; fill: #ff8a2b; transform-origin: 50% 95%; animation: flame-flicker 1.5s ease-in-out infinite alternate; }
+.flame-core { fill: #ffe46d; }
+.daily-button { position: relative; width: 100%; min-height: 54px; gap: 10px; background: linear-gradient(180deg, #65d8f6, var(--blue)); color: var(--ink); }
+/* The dot says: today's situation is still waiting for you. */
+.daily-button.is-waiting::after { content: ""; position: absolute; top: -5px; right: 9px; width: 17px; height: 17px; border: var(--outline-width) solid var(--ink); border-radius: 50%; background: #ff6b4a; animation: daily-dot 1.6s ease-in-out infinite; }
+.daily-head { display: flex; min-height: 40px; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.daily-head h2 { margin: 0; font-size: clamp(1.25rem, 5.4vw, 1.7rem); }
+#daily-done .button { width: 100%; max-width: 440px; flex: 0 0 auto; margin: 0; }
+.daily-author { position: absolute; z-index: 3; right: 24cqw; bottom: 9cqw; left: 11cqw; overflow: hidden; color: rgb(21 42 74 / 72%); font-size: 5.4cqw; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
+.is-celebrating .daily-card { animation: daily-flip 900ms cubic-bezier(0.3, 1.2, 0.5, 1) both, card-idle-shine 7s ease-in-out infinite alternate; }
+.is-celebrating .daily-head .streak-pill { animation: streak-pop 800ms 650ms cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+@keyframes flame-flicker {
+	from { transform: scale(1, 0.94) rotate(-3deg); }
+	to { transform: scale(0.95, 1.09) rotate(4deg); }
+}
+@keyframes daily-dot {
+	0%, 100% { transform: scale(1); }
+	50% { transform: scale(1.22); }
+}
+@keyframes daily-flip {
+	from { transform: rotateY(-360deg) scale(0.75); }
+	55% { transform: rotateY(-20deg) scale(1.06); }
+	to { transform: rotateY(0) scale(1); }
+}
+@keyframes streak-pop {
+	0% { transform: scale(1); }
+	35% { transform: scale(1.55) rotate(-7deg); }
+	to { transform: scale(1); }
+}
+@media (min-width: 700px) and (min-height: 880px) {
+	.daily-button { min-height: 66px; }
+	#daily-done .button { max-width: 520px; }
+}
+/* Short screens: Back leads to the same place, so the card gets this room. */
+@media (max-height: 720px) {
+	#daily-play-button { display: none; }
+}
+@media (min-width: 900px) and (max-height: 879px) {
+	#daily-done:not([hidden]) { display: grid; grid-template: "card ." 1fr "card share" auto "card play" auto "card next" auto "card ." 1fr / minmax(0, 1fr) minmax(0, 1fr); gap: 14px 30px; }
+	#daily-done .card-slot { grid-area: card; align-self: stretch; }
+	#daily-share-button { grid-area: share; }
+	#daily-play-button { display: inline-flex; grid-area: play; }
+	#daily-next { grid-area: next; max-width: 440px; }
+}
+.keyboard-open .daily-head { min-height: 0; margin-bottom: 8px; }
+.keyboard-tight .daily-head h2 { font-size: 1rem; }
